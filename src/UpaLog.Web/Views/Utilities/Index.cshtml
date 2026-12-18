@@ -1,0 +1,55 @@
+@model UtilitiesViewModel
+@{
+    ViewData["Title"] = "Utilities";
+    ViewData["Nav"] = "Utilities";
+}
+<div class="head">
+  <div><h1>Utilities</h1><p class="sub">Attach the provider's bill, check the meter readings, then confirm the split.</p></div>
+</div>
+<form method="post" enctype="multipart/form-data" asp-controller="Utilities" asp-action="Confirm" class="stack">
+  <section class="card">
+    <h2><span class="step">1</span>Provider bill</h2>
+    <div class="fields">
+      <div class="field"><label for="ut">Utility</label><select id="ut" name="Utility" class="in"><option selected>@Model.BillUtility</option><option>Water</option></select></div>
+      <div class="field"><label for="pv">Provider</label><select id="pv" name="Provider" class="in"><option selected>@Model.Provider</option><option>Maynilad</option><option>Manila Water</option><option>Other</option></select></div>
+      <div class="field"><label for="ac">Account number</label><input id="ac" name="AccountNumber" class="in num" value="@Model.AccountNumber"></div>
+      <div class="field"><label for="bn">Bill number</label><input id="bn" name="BillNumber" class="in num" value="@Model.BillNumber"></div>
+      <div class="field"><label for="bp">Billing period</label><input id="bp" name="BillPeriod" class="in" value="@Model.BillPeriod"></div>
+      <div class="field"><label for="bt">Bill total (₱)</label><input id="bt" name="BillTotal" class="in num" inputmode="decimal" value="@Model.BillTotal"></div>
+      <div class="field"><label for="bd">Due date</label><input id="bd" name="DueDate" class="in num" type="date" value="@Model.DueDate"></div>
+      <div class="field f2"><span class="lbl">Copy of the provider's bill</span>
+        <div class="file"><span class="chip-ic"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg></span><div><strong>@Model.AttachedFile</strong><span>@Model.AttachedSize · attached</span></div>
+        <label class="btn btn-g btn-s" for="bf">Replace</label><input id="bf" name="BillFile" type="file" accept=".jpg,.jpeg,.png,.pdf" hidden></div>
+        <p class="help">JPG, PNG, or PDF, up to 5 MB. This is the proof tenants see on their statement.</p>
+      </div>
+    </div>
+    <a class="link" href="https://www.meralco.com.ph" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg>Open the provider's website in a new tab</a>
+  </section>
+  <section class="card">
+    <h2><span class="step">2</span>Meter readings and split</h2>
+    <div class="scroll"><table class="tbl">
+      <caption class="sr">Meter readings per room</caption>
+      <thead><tr><th>Room</th><th class="r">Previous</th><th class="r">Current</th><th class="r">Used (@Model.UsedUnit)</th><th class="r">Share of bill</th></tr></thead>
+      <tbody>
+@foreach (var r in Model.Readings) {
+      <tr><td><strong>@r.Room</strong><span class="cell-sub">@r.Tenant</span></td><td class="r num">@r.Previous</td><td class="r"><label class="sr" for="reading-@r.RoomId">@r.Room current reading</label><input id="reading-@r.RoomId" name="Reading-@r.RoomId" class="in cell-in num" inputmode="decimal" value="@r.Current"></td><td class="r num">@r.Used</td><td class="r num">@r.Share</td></tr>
+}
+      </tbody>
+      <tfoot><tr><td colspan="3">Total</td><td class="r num">@Model.TotalUsed</td><td class="r num">@Model.TotalShare</td></tr></tfoot>
+    </table></div>
+    <p class="help">Each share is the room's use divided by total use, times the bill total. Vacant rooms are left out.</p>
+    <div class="row"><button type="submit" class="btn btn-p">Confirm split</button><a class="btn btn-g" asp-controller="Home" asp-action="Index">Cancel</a></div>
+  </section>
+</form>
+<section class="card">
+  <div class="card-h"><h2>Recent bills</h2></div>
+  <div class="scroll"><table class="tbl">
+    <caption class="sr">Recent utility bills</caption>
+    <thead><tr><th>Bill</th><th>Provider</th><th>Period</th><th class="r">Total</th><th>Status</th><th>Copy</th></tr></thead>
+    <tbody>
+@foreach (var b in Model.Recent) {
+    <tr><td><strong>@b.Utility</strong></td><td>@b.Provider</td><td>@b.Period</td><td class="r num">@b.Total</td><td><span class="badge @b.Status">@b.StatusText</span></td><td><a class="link" href="#"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>@b.FileName</a></td></tr>
+}
+    </tbody>
+  </table></div>
+</section>

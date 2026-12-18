@@ -1,0 +1,69 @@
+@model StatementsViewModel
+@{
+    ViewData["Title"] = "Statements";
+    ViewData["Nav"] = "Statements";
+}
+<div class="head">
+  <div><h1>Billing statements</h1><p class="sub">One statement per tenant per period, backed by the provider's bill.</p></div>
+</div>
+<section class="grid-s">
+  <div class="col">
+    <form class="card" method="post" asp-controller="Statements" asp-action="Generate">
+      <h2>New statement</h2>
+      <div class="field"><label for="tn">Tenant</label><select id="tn" name="TenantId" class="in">
+@foreach (var t in Model.Tenants) {
+        <option value="@t.Value">@t.Text</option>
+}
+      </select></div>
+      <div class="field"><label for="pd">Billing period</label><input id="pd" name="Period" class="in" value="@Model.DefaultPeriod"></div>
+      <button type="submit" class="btn btn-p block">Generate statement</button>
+      <p class="help">The utility bill for the period must be attached first.</p>
+    </form>
+    <div class="card">
+      <h2>History</h2>
+      <ul class="list">
+@foreach (var h in Model.History) {
+        <li class="li"><div><strong>@h.Room · @h.Period</strong><span class="cell-sub">@h.Tenant · @h.Generated</span></div><div class="li-r"><span class="num">@h.Total</span><a class="link" asp-controller="Statements" asp-action="Index" asp-route-id="@h.Id">Open</a></div></li>
+}
+      </ul>
+    </div>
+  </div>
+  <article class="paper" aria-label="Statement preview">
+    <div class="paper-top">
+      <div class="paper-brand"><img src="~/img/upalog-icon.svg" alt="" width="40" height="40"><div><strong>@Model.Selected.Property</strong><span>@Model.Selected.Address</span></div></div>
+      <div class="paper-no"><span class="k">Statement no.</span><strong class="num">@Model.Selected.Number</strong></div>
+    </div>
+    <h2 class="paper-title">Billing statement</h2>
+    <dl class="meta">
+      <div><dt>Billed to</dt><dd>@Model.Selected.Tenant</dd></div>
+      <div><dt>Room</dt><dd>@Model.Selected.Room</dd></div>
+      <div><dt>Period</dt><dd>@Model.Selected.Period</dd></div>
+      <div><dt>Issued</dt><dd class="num">@Model.Selected.Issued</dd></div>
+      <div><dt>Due date</dt><dd class="num">@Model.Selected.DueDate</dd></div>
+    </dl>
+    <div class="scroll"><table class="tbl plain">
+      <caption class="sr">Statement items</caption>
+      <thead><tr><th>Item</th><th>Details</th><th class="r">Amount</th></tr></thead>
+      <tbody>
+@foreach (var i in Model.Selected.Items) {
+      <tr><td><strong>@i.Item</strong></td><td>@i.Detail</td><td class="r num">@i.Amount</td></tr>
+}
+      <tr><td><strong>Previous balance</strong></td><td>Unpaid from earlier periods</td><td class="r num">@Model.Selected.PreviousBalance</td></tr>
+      <tr><td><strong>Payments received</strong></td><td>Since the last statement</td><td class="r num">@Model.Selected.PaymentsReceived</td></tr>
+      </tbody>
+    </table></div>
+    <div class="due"><span>Total amount due</span><strong class="num">@Model.Selected.TotalDue</strong></div>
+    <h3 class="paper-h3">Provider bill reference</h3>
+@foreach (var r in Model.Selected.Refs) {
+    <dl class="ref">
+      <div><dt>Provider</dt><dd>@r.Provider · @r.Utility</dd></div>
+      <div><dt>Account number</dt><dd class="num">@r.Account</dd></div>
+      <div><dt>Bill number</dt><dd class="num">@r.BillNo</dd></div>
+      <div><dt>Billing period</dt><dd>@r.Period</dd></div>
+      <div><dt>Bill total</dt><dd class="num">@r.BillTotal</dd></div>
+    </dl>
+}
+    <div class="attach"><span class="chip-ic"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg></span><div><strong>Copy of the provider's bill attached</strong><span>Page 2 of the PDF</span></div></div>
+    <div class="row"><a class="btn btn-p" asp-controller="Statements" asp-action="Download" asp-route-id="1"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Download PDF</a></div>
+  </article>
+</section>

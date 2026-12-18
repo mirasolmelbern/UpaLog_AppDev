@@ -1,0 +1,46 @@
+@model RoomsViewModel
+@{
+    ViewData["Title"] = "Rooms";
+    ViewData["Nav"] = "Rooms";
+}
+<div class="head">
+  <div><h1>Rooms</h1><p class="sub">@Model.Summary</p></div>
+  <form class="search" method="get" asp-controller="Rooms" asp-action="Index">
+    <label class="sr" for="q">Search rooms</label>
+    <input id="q" name="q" class="in" type="search" value="@Model.Query" placeholder="Search room or tenant">
+    <button type="submit" class="btn btn-g">Search</button>
+  </form>
+</div>
+<div class="chips" role="group" aria-label="Filter rooms">
+@foreach (var c in Model.Filters) {
+  <a class="chip @c.Class" href="@c.Url">@c.Label <span>@c.Count</span></a>
+}
+</div>
+<div class="card">
+  <div class="scroll"><table class="tbl">
+    <caption class="sr">All rooms</caption>
+    <thead><tr><th>Room</th><th>Contact</th><th class="r">Rent</th><th>Due</th><th>Status</th><th class="r">Balance</th><th><span class="sr">Open</span></th></tr></thead>
+    <tbody>
+@foreach (var r in Model.Rooms) {
+    <tr class="@r.RowClass">
+      <td><div class="who-cell"><span class="avatar sm @r.AvatarClass">@r.Initials</span><div><strong>@r.Number</strong><span>@r.Tenant</span></div></div></td>
+      <td class="num">@r.Contact</td>
+      <td class="r num">@r.Rent</td>
+      <td>@r.DueText</td>
+      <td><span class="badge @r.Status">@r.StatusText</span></td>
+      <td class="r num">@r.Balance</td>
+      <td class="r"><a class="btn btn-s" asp-controller="Rooms" asp-action="Details" asp-route-id="@r.Id">Open</a></td>
+    </tr>
+}
+    </tbody>
+  </table></div>
+</div>
+<details class="card add">
+  <summary><span class="chip-ic"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></span>Add a room</summary>
+  <form method="post" asp-controller="Rooms" asp-action="Create" class="fields">
+    <div class="field"><label for="rn">Room number</label><input id="rn" name="RoomNumber" class="in" placeholder="Room 9" required></div>
+    <div class="field"><label for="rr">Monthly rent (₱)</label><input id="rr" name="MonthlyRent" class="in num" inputmode="decimal" placeholder="4,500.00" required></div>
+    <div class="field"><label for="rd">Rent is due on day</label><input id="rd" name="DueDay" class="in num" inputmode="numeric" placeholder="5" required></div>
+    <div class="row f3"><button type="submit" class="btn btn-p">Save room</button></div>
+  </form>
+</details>

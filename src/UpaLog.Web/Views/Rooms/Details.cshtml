@@ -1,0 +1,65 @@
+@model RoomDetailViewModel
+@{
+    ViewData["Title"] = Model.Number;
+    ViewData["Nav"] = "Rooms";
+}
+<a class="back" asp-controller="Rooms" asp-action="Index"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg>All rooms</a>
+<div class="head">
+  <div class="who-cell big"><span class="avatar lg av1">@Model.Initials</span><div><h1>@Model.Number</h1><p class="sub">@Model.Tenant · <span class="num">@Model.Contact</span></p></div></div>
+  <div class="row">
+    <span class="badge @Model.Status">@Model.StatusText</span>
+    <a class="btn btn-g" asp-controller="Rooms" asp-action="MoveOut" asp-route-id="@Model.Id">Move out tenant</a>
+  </div>
+</div>
+<section class="stats" aria-label="Tenant summary">
+  <div class="card stat dark"><span class="k">Current balance</span><strong class="v num">@Model.Balance</strong><span class="note">Oldest charges are paid first</span></div>
+  <div class="card stat"><span class="k">Monthly rent</span><strong class="v num">@Model.Rent</strong><span class="note">@Model.DueDay</span></div>
+  <div class="card stat"><span class="k">Advance paid</span><strong class="v2 num">@Model.Advance</strong><span class="note">Deposit <span class="num">@Model.Deposit</span></span></div>
+  <div class="card stat"><span class="k">Moved in</span><strong class="v2">@Model.MoveIn</strong><span class="note">Active tenant</span></div>
+</section>
+<section class="grid2">
+  <div class="col">
+    <div class="card">
+      <div class="card-h"><h2>Charges</h2></div>
+      <div class="scroll"><table class="tbl">
+        <caption class="sr">Charges</caption>
+        <thead><tr><th>Period</th><th>Type</th><th class="r">Amount</th><th class="r">Paid</th><th>Due</th><th>Status</th></tr></thead>
+        <tbody>
+@foreach (var c in Model.Charges) {
+        <tr class="@c.RowClass"><td>@c.Period</td><td>@c.Type</td><td class="r num">@c.Amount</td><td class="r num">@c.Paid</td><td>@c.Due</td><td><span class="badge @c.Status">@c.StatusText</span></td></tr>
+}
+        </tbody>
+      </table></div>
+    </div>
+    <div class="card">
+      <div class="card-h"><h2>Payments</h2></div>
+      <div class="scroll"><table class="tbl">
+        <caption class="sr">Payments</caption>
+        <thead><tr><th>Date</th><th class="r">Amount</th><th>Method</th><th>Reference</th><th>Recorded by</th><th>Receipt</th></tr></thead>
+        <tbody>
+@foreach (var p in Model.Payments) {
+        <tr><td>@p.Date</td><td class="r num">@p.Amount</td><td>@p.Method</td><td class="num">@p.Reference</td><td>@p.RecordedBy</td><td><a class="link" asp-controller="Rooms" asp-action="Receipt" asp-route-id="@p.Id"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>PDF</a></td></tr>
+}
+        </tbody>
+      </table></div>
+    </div>
+  </div>
+  <div class="col">
+    <form class="card" method="post" asp-controller="Rooms" asp-action="RecordPayment">
+      <input type="hidden" name="RoomId" value="@Model.Id">
+      <h2>Record payment</h2>
+      <div class="field"><label for="amt">Amount (₱)</label><input id="amt" name="Amount" class="in num" inputmode="decimal" placeholder="0.00" required></div>
+      <div class="field"><label for="dt">Date received</label><input id="dt" name="Date" class="in num" type="date" value="@Model.PaymentDate" required></div>
+      <div class="field"><label for="mth">Method</label><select id="mth" name="Method" class="in"><option>Cash</option><option>GCash</option><option>Bank transfer</option><option>Other</option></select></div>
+      <div class="field"><label for="ref">Reference number <span class="opt">optional</span></label><input id="ref" name="Reference" class="in num" placeholder="e.g. GC-48210377"></div>
+      <button type="submit" class="btn btn-p block">Save payment</button>
+      <p class="help">The payment is applied to the oldest unpaid charge first.</p>
+    </form>
+    <div class="card">
+      <h2>Payment reminder</h2>
+      <label class="sr" for="rem">Reminder message</label>
+      <textarea id="rem" class="in ta" readonly>@Model.ReminderText</textarea>
+      <button type="button" class="btn btn-g block" data-copy="#rem"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg>Copy message</button>
+    </div>
+  </div>
+</section>

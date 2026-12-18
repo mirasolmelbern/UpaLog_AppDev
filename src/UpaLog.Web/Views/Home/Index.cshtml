@@ -1,0 +1,71 @@
+@model DashboardViewModel
+@{
+    ViewData["Title"] = "Dashboard";
+    ViewData["Nav"] = "Home";
+}
+<div class="head">
+  <div><p class="eyebrow-d">@Model.MonthLabel</p><h1>@Model.Greeting</h1><p class="sub">Here is how your property is doing today.</p></div>
+  <div class="row">
+    <a class="btn btn-g" asp-controller="Utilities" asp-action="Index"><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>Add utility bill</a>
+    <a class="btn btn-p" asp-controller="Rooms" asp-action="Index"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Record payment</a>
+  </div>
+</div>
+<section class="stats" aria-label="Summary">
+  <div class="card stat dark">
+    <span class="chip-ic"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg></span>
+    <span class="k">Total unpaid</span><strong class="v num">@Model.TotalUnpaid</strong><span class="note">@Model.UnpaidNote</span>
+  </div>
+  <div class="card stat">
+    <span class="chip-ic"><svg class="ic" aria-hidden="true"><use href="#i-wallet"/></svg></span>
+    <span class="k">Collected this month</span><strong class="v num">@Model.Collected</strong>
+    <div class="track"><div class="fill" style="width:@Model.CollectedPct%"></div></div>
+    <span class="note">@Model.CollectedNote</span>
+  </div>
+  <div class="card stat">
+    <span class="chip-ic"><svg class="ic" aria-hidden="true"><use href="#i-rooms"/></svg></span>
+    <span class="k">Occupancy</span><strong class="v">@Model.Occupancy</strong><span class="note">@Model.OccupancyNote</span>
+  </div>
+  <div class="card stat">
+    <span class="chip-ic"><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg></span>
+    <span class="k">Utility bills to split</span><strong class="v">@Model.PendingBills</strong><span class="note">@Model.PendingNote</span>
+  </div>
+</section>
+<section class="grid2">
+  <div class="card">
+    <div class="card-h"><h2>Needs attention</h2><a class="link" asp-controller="Rooms" asp-action="Index">View all rooms</a></div>
+    <div class="scroll"><table class="tbl">
+      <caption class="sr">Rooms that need attention</caption>
+      <thead><tr><th>Room</th><th>Status</th><th class="r">Balance</th><th><span class="sr">Open</span></th></tr></thead>
+      <tbody>
+@foreach (var a in Model.Attention) {
+      <tr>
+        <td><div class="who-cell"><span class="avatar sm @a.AvatarClass">@a.Initials</span><div><strong>@a.Room</strong><span>@a.Tenant</span></div></div></td>
+        <td><span class="badge @a.Status">@a.StatusText</span></td>
+        <td class="r num">@a.Balance</td>
+        <td class="r"><a class="btn btn-s" asp-controller="Rooms" asp-action="Details" asp-route-id="@a.RoomId">Open</a></td>
+      </tr>
+}
+      </tbody>
+    </table></div>
+  </div>
+  <div class="card">
+    <div><h2>Collections</h2><p class="muted">Last six months</p></div>
+    <div class="chart" role="img" aria-label="Collections for the last six months">
+@foreach (var b in Model.Trend) {
+      <div class="colb @b.Class" title="@b.Amount"><div class="area"><i style="height:@b.Height%"></i></div><span>@b.Label</span></div>
+}
+    </div>
+  </div>
+</section>
+<section class="card">
+  <div class="card-h"><h2>Recent payments</h2></div>
+  <div class="scroll"><table class="tbl">
+    <caption class="sr">Recent payments</caption>
+    <thead><tr><th>Date</th><th>Room</th><th>Method</th><th>Reference</th><th>Recorded by</th><th class="r">Amount</th></tr></thead>
+    <tbody>
+@foreach (var p in Model.RecentPayments) {
+    <tr><td>@p.Date</td><td><strong>@p.Room</strong> · @p.Tenant</td><td>@p.Method</td><td class="num">@p.Reference</td><td>@p.RecordedBy</td><td class="r num">@p.Amount</td></tr>
+}
+    </tbody>
+  </table></div>
+</section>

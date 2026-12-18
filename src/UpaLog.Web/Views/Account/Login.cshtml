@@ -1,0 +1,45 @@
+@model LoginViewModel
+@{
+    Layout = null;
+    ViewData["Title"] = "Sign in";
+}
+<!doctype html>
+<html lang="en">
+<head><partial name="_Head" /></head>
+<body class="auth">
+<partial name="_Icons" />
+<div class="split">
+  <section class="hero">
+    <a class="brand big" asp-controller="Account" asp-action="Login"><img src="~/img/upalog-icon.svg" alt="" width="44" height="44"><span>Upa <span class="brand-log">Log</span></span></a>
+    <div class="hero-body">
+      <p class="eyebrow">Rent and utility tracker</p>
+      <h1>Every peso, every room, every bill, in one place.</h1>
+      <p class="lead">Upa Log helps small landlords and caretakers collect rent, split meter readings fairly, and hand every tenant a statement backed by the provider's own bill.</p>
+      <ul class="points">
+        <li><span class="chip-ic"><svg class="ic" aria-hidden="true"><use href="#i-wallet"/></svg></span><div><strong>Track every payment</strong><span>Rent, advance, deposit, and partial payments, each with a receipt.</span></div></li>
+        <li><span class="chip-ic"><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg></span><div><strong>Split utilities fairly</strong><span>Enter meter readings and the bill is shared by actual use.</span></div></li>
+        <li><span class="chip-ic"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg></span><div><strong>Statements you can prove</strong><span>Every statement points back to the provider's bill.</span></div></li>
+      </ul>
+    </div>
+    <p class="hero-foot">© 2026 Upa Log</p>
+  </section>
+  <section class="formside">
+    <form class="auth-card" method="post" asp-controller="Account" asp-action="Login">
+      <input type="hidden" name="ReturnUrl" value="@Model.ReturnUrl">
+      <div>
+        <h2>Welcome back</h2>
+        <p class="muted">Sign in to manage your property.</p>
+      </div>
+@if (!string.IsNullOrEmpty(Model.Error)) {
+      <div class="alert" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg><span>@Model.Error</span></div>
+}
+      <div class="field"><label for="email">Gmail address</label><input id="email" name="Email" class="in" type="email" autocomplete="username" value="@Model.Email" placeholder="yourname@gmail.com" pattern="[A-Za-z0-9._%+\-]+@@gmail\.com" title="Your Gmail address. It must end in @@gmail.com" maxlength="254" required></div>
+      <div class="field"><label for="pw">Password</label><input id="pw" name="Password" class="in" type="password" autocomplete="current-password" placeholder="At least 8 characters" minlength="8" required></div>
+      <label class="check"><input type="checkbox" name="RememberMe" value="true"> Keep me signed in on this computer</label>
+      <button type="submit" class="btn btn-p block">Sign in</button>
+      <p class="help">Forgot your password? Ask the landlord to reset it for you.</p>
+    </form>
+  </section>
+</div>
+</body>
+</html>

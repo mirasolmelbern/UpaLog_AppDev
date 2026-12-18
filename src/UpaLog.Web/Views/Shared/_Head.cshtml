@@ -1,0 +1,20 @@
+@* Tip 2: meta tags + preview image. Tip 10: one design system (site.css tokens). *@
+@{
+    var title = ViewData["Title"] is string t ? $"{t} | Upa Log" : "Upa Log";
+    var desc = "Rent, utility bills, and tenant statements for small landlords.";
+    var img = $"{Context.Request.Scheme}://{Context.Request.Host}/img/upalog-preview.png";
+}
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>@title</title>
+<link rel="icon" href="~/img/upalog-icon.svg" type="image/svg+xml">
+<meta name="description" content="@desc">
+<meta name="theme-color" content="#0B132B">
+<meta property="og:type" content="website">
+<meta property="og:title" content="@title">
+<meta property="og:description" content="@desc">
+<meta property="og:image" content="@img">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="~/css/site.css" asp-append-version="true">

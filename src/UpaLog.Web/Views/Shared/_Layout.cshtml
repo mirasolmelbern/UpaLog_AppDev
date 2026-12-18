@@ -1,0 +1,37 @@
+@{
+    var nav = ViewData["Nav"] as string ?? "";
+    var userName = User.Identity?.Name ?? "";
+    var role = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "Landlord";
+    var initials = userName.Length > 0 ? userName.Substring(0, 1).ToUpperInvariant() : "?";
+}
+<!doctype html>
+<html lang="en">
+<head><partial name="_Head" /></head>
+<body>
+<partial name="_Icons" />
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap bar">
+  <a class="brand" asp-controller="Home" asp-action="Index"><img src="~/img/upalog-icon.svg" alt="" width="36" height="36"><span>Upa <span class="brand-log">Log</span></span></a>
+  <nav class="nav" aria-label="Main">
+    <a asp-controller="Home" asp-action="Index" aria-current="@(nav == "Home" ? "page" : null)">Dashboard</a>
+    <a asp-controller="Rooms" asp-action="Index" aria-current="@(nav == "Rooms" ? "page" : null)">Rooms</a>
+    <a asp-controller="Utilities" asp-action="Index" aria-current="@(nav == "Utilities" ? "page" : null)">Utilities</a>
+    <a asp-controller="Statements" asp-action="Index" aria-current="@(nav == "Statements" ? "page" : null)">Statements</a>
+  </nav>
+  <div class="who">
+    <span class="avatar">@initials</span>
+    <div class="who-t"><strong>@userName</strong><span>@role</span></div>
+    <form method="post" asp-controller="Account" asp-action="Logout"><button type="submit" class="signout">Sign out</button></form>
+  </div>
+</div></header>
+@if (TempData["Flash"] is string flash)
+{
+  <div class="wrap"><div class="flash" role="status">@flash</div></div>
+}
+<main id="main" class="wrap page">
+  @RenderBody()
+</main>
+<footer class="wrap foot"><span>© 2026 Upa Log</span><span>Rent and utility tracking for small landlords</span></footer>
+<script src="~/js/site.js" asp-append-version="true"></script>
+</body>
+</html>
