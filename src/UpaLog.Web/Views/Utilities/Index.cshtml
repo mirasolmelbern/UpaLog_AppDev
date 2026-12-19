@@ -1,55 +1,505 @@
 @model UtilitiesViewModel
+
 @{
     ViewData["Title"] = "Utilities";
     ViewData["Nav"] = "Utilities";
 }
+
 <div class="head">
-  <div><h1>Utilities</h1><p class="sub">Attach the provider's bill, check the meter readings, then confirm the split.</p></div>
-</div>
-<form method="post" enctype="multipart/form-data" asp-controller="Utilities" asp-action="Confirm" class="stack">
-  <section class="card">
-    <h2><span class="step">1</span>Provider bill</h2>
-    <div class="fields">
-      <div class="field"><label for="ut">Utility</label><select id="ut" name="Utility" class="in"><option selected>@Model.BillUtility</option><option>Water</option></select></div>
-      <div class="field"><label for="pv">Provider</label><select id="pv" name="Provider" class="in"><option selected>@Model.Provider</option><option>Maynilad</option><option>Manila Water</option><option>Other</option></select></div>
-      <div class="field"><label for="ac">Account number</label><input id="ac" name="AccountNumber" class="in num" value="@Model.AccountNumber"></div>
-      <div class="field"><label for="bn">Bill number</label><input id="bn" name="BillNumber" class="in num" value="@Model.BillNumber"></div>
-      <div class="field"><label for="bp">Billing period</label><input id="bp" name="BillPeriod" class="in" value="@Model.BillPeriod"></div>
-      <div class="field"><label for="bt">Bill total (₱)</label><input id="bt" name="BillTotal" class="in num" inputmode="decimal" value="@Model.BillTotal"></div>
-      <div class="field"><label for="bd">Due date</label><input id="bd" name="DueDate" class="in num" type="date" value="@Model.DueDate"></div>
-      <div class="field f2"><span class="lbl">Copy of the provider's bill</span>
-        <div class="file"><span class="chip-ic"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg></span><div><strong>@Model.AttachedFile</strong><span>@Model.AttachedSize · attached</span></div>
-        <label class="btn btn-g btn-s" for="bf">Replace</label><input id="bf" name="BillFile" type="file" accept=".jpg,.jpeg,.png,.pdf" hidden></div>
-        <p class="help">JPG, PNG, or PDF, up to 5 MB. This is the proof tenants see on their statement.</p>
-      </div>
+    <div>
+        <h1>Utilities</h1>
+        <p class="sub">
+            Attach the provider's bill, enter meter readings,
+            and review the allocation before confirming.
+        </p>
     </div>
-    <a class="link" href="https://www.meralco.com.ph" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg>Open the provider's website in a new tab</a>
-  </section>
-  <section class="card">
-    <h2><span class="step">2</span>Meter readings and split</h2>
-    <div class="scroll"><table class="tbl">
-      <caption class="sr">Meter readings per room</caption>
-      <thead><tr><th>Room</th><th class="r">Previous</th><th class="r">Current</th><th class="r">Used (@Model.UsedUnit)</th><th class="r">Share of bill</th></tr></thead>
-      <tbody>
-@foreach (var r in Model.Readings) {
-      <tr><td><strong>@r.Room</strong><span class="cell-sub">@r.Tenant</span></td><td class="r num">@r.Previous</td><td class="r"><label class="sr" for="reading-@r.RoomId">@r.Room current reading</label><input id="reading-@r.RoomId" name="Reading-@r.RoomId" class="in cell-in num" inputmode="decimal" value="@r.Current"></td><td class="r num">@r.Used</td><td class="r num">@r.Share</td></tr>
+</div>
+
+@if (TempData["Flash"] != null)
+{
+    <div class="card" role="status">
+        @TempData["Flash"]
+    </div>
 }
-      </tbody>
-      <tfoot><tr><td colspan="3">Total</td><td class="r num">@Model.TotalUsed</td><td class="r num">@Model.TotalShare</td></tr></tfoot>
-    </table></div>
-    <p class="help">Each share is the room's use divided by total use, times the bill total. Vacant rooms are left out.</p>
-    <div class="row"><button type="submit" class="btn btn-p">Confirm split</button><a class="btn btn-g" asp-controller="Home" asp-action="Index">Cancel</a></div>
-  </section>
+
+<form method="post"
+      enctype="multipart/form-data"
+      asp-controller="Utilities"
+      asp-action="Confirm"
+      class="stack"
+      id="utilityForm">
+
+    <div asp-validation-summary="All"
+         class="validation-summary"
+         role="alert">
+    </div>
+
+    <section class="card">
+
+        <h2>
+            <span class="step">1</span>
+            Provider bill
+        </h2>
+
+        <div class="fields">
+
+            <div class="field">
+                <label for="Utility">Utility</label>
+
+                <select id="Utility"
+                        name="Utility"
+                        class="in"
+                        required>
+
+                    @if (Model.BillUtility == "Electricity")
+                    {
+                        <option value="Electricity" selected>
+                            Electricity
+                        </option>
+                    }
+                    else
+                    {
+                        <option value="Electricity">
+                            Electricity
+                        </option>
+                    }
+
+                    @if (Model.BillUtility == "Water")
+                    {
+                        <option value="Water" selected>
+                            Water
+                        </option>
+                    }
+                    else
+                    {
+                        <option value="Water">
+                            Water
+                        </option>
+                    }
+
+                </select>
+            </div>
+
+            <div class="field">
+                <label for="Provider">Provider</label>
+
+                <select id="Provider"
+                        name="Provider"
+                        class="in"
+                        required>
+
+                    @foreach (var provider in new[]
+                    {
+                        "Meralco",
+                        "Other electric company or cooperative",
+                        "Maynilad",
+                        "Manila Water",
+                        "Other water district",
+                        "Other"
+                    })
+                    {
+                        if (Model.Provider == provider)
+                        {
+                            <option value="@provider" selected>
+                                @provider
+                            </option>
+                        }
+                        else
+                        {
+                            <option value="@provider">
+                                @provider
+                            </option>
+                        }
+                    }
+
+                </select>
+            </div>
+
+            <div class="field">
+                <label for="AccountNumber">Account number</label>
+
+                <input id="AccountNumber"
+                       name="AccountNumber"
+                       class="in num"
+                       value="@Model.AccountNumber"
+                       maxlength="100"
+                       required />
+            </div>
+
+            <div class="field">
+                <label for="BillNumber">Bill number</label>
+
+                <input id="BillNumber"
+                       name="BillNumber"
+                       class="in num"
+                       value="@Model.BillNumber"
+                       maxlength="100"
+                       required />
+            </div>
+
+            <div class="field">
+                <label for="BillPeriod">Billing period</label>
+
+                <input id="BillPeriod"
+                       name="BillPeriod"
+                       class="in"
+                       value="@Model.BillPeriod"
+                       maxlength="100"
+                       placeholder="Example: December 2026"
+                       required />
+            </div>
+
+            <div class="field">
+                <label for="BillTotal">Bill total (PHP)</label>
+
+                <input id="BillTotal"
+                       name="BillTotal"
+                       class="in num"
+                       type="number"
+                       min="0.01"
+                       step="0.01"
+                       value="@Model.BillTotal.Replace(",", "")"
+                       required />
+            </div>
+
+            <div class="field">
+                <label for="DueDate">Due date</label>
+
+                <input id="DueDate"
+                       name="DueDate"
+                       class="in"
+                       type="date"
+                       value="@Model.DueDate"
+                       required />
+            </div>
+
+            <div class="field f2">
+
+                <span class="lbl">
+                    Copy of the provider's bill
+                </span>
+
+                <div class="file">
+
+                    <span class="chip-ic">
+                        <svg class="ic" aria-hidden="true">
+                            <use href="#i-file" />
+                        </svg>
+                    </span>
+
+                    <div>
+                        <strong id="selectedFileName">
+                            No new file selected
+                        </strong>
+
+                        <span id="selectedFileSize">
+                            A provider bill is required for every confirmation.
+                        </span>
+                    </div>
+
+                    <label class="btn btn-g btn-s"
+                           for="BillFile">
+                        Choose file
+                    </label>
+
+                    <input id="BillFile"
+                           name="BillFile"
+                           type="file"
+                           accept=".jpg,.jpeg,.png,.pdf"
+                           required
+                           hidden />
+
+                </div>
+
+                <p class="help">
+                    Accepted formats: JPG, JPEG, PNG, and PDF.
+                    Maximum file size: 5 MB.
+                </p>
+
+                <p class="help">
+                    Previously recorded sample attachment:
+                    @Model.AttachedFile
+                </p>
+
+            </div>
+
+        </div>
+
+        <a class="link"
+           href="https://www.meralco.com.ph"
+           target="_blank"
+           rel="noopener noreferrer">
+
+            <svg class="ic" aria-hidden="true">
+                <use href="#i-link" />
+            </svg>
+
+            Open Meralco's official website
+        </a>
+
+    </section>
+
+    <section class="card">
+
+        <h2>
+            <span class="step">2</span>
+            Meter readings and split
+        </h2>
+
+        <div class="scroll">
+
+            <table class="tbl">
+
+                <caption class="sr">
+                    Meter readings per occupied room
+                </caption>
+
+                <thead>
+                    <tr>
+                        <th>Room</th>
+                        <th class="r">Previous</th>
+                        <th class="r">Current</th>
+                        <th class="r">Used</th>
+                        <th class="r">Share of bill</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                    @foreach (var r in Model.Readings)
+                    {
+                        <tr>
+
+                            <td>
+                                <strong>@r.Room</strong>
+                                <span class="cell-sub">
+                                    @r.Tenant
+                                </span>
+                            </td>
+
+                            <td class="r num">
+                                @r.Previous
+                            </td>
+
+                            <td class="r">
+
+                                <label class="sr"
+                                       for="reading-@r.RoomId">
+                                    @r.Room current reading
+                                </label>
+
+                                <input id="reading-@r.RoomId"
+                                       name="Reading-@r.RoomId"
+                                       class="in cell-in num"
+                                       type="number"
+                                       min="0"
+                                       step="any"
+                                       value="@r.Current"
+                                       required />
+
+                            </td>
+
+                            <td class="r num">
+                                @r.Used
+                            </td>
+
+                            <td class="r num">
+                                @r.Share
+                            </td>
+
+                        </tr>
+                    }
+
+                </tbody>
+
+                <tfoot>
+                    <tr>
+                        <td colspan="3">
+                            Total
+                        </td>
+
+                        <td class="r num">
+                            @Model.TotalUsed
+                        </td>
+
+                        <td class="r num">
+                            @Model.TotalShare
+                        </td>
+                    </tr>
+                </tfoot>
+
+            </table>
+
+        </div>
+
+        <p class="help">
+            Consumption is calculated by subtracting the previous
+            meter reading from the current meter reading.
+        </p>
+
+        <p class="help">
+            Each room's share is based on its consumption
+            compared with the total consumption of all occupied rooms.
+        </p>
+
+        <div class="row">
+
+            <button type="submit"
+                    class="btn btn-p"
+                    id="confirmSplitButton"
+                    disabled>
+                Confirm split
+            </button>
+
+            <a class="btn btn-g"
+               asp-controller="Home"
+               asp-action="Index">
+                Cancel
+            </a>
+
+        </div>
+
+        <p class="help" id="uploadRequirement">
+            Attach a valid provider bill before confirming the split.
+        </p>
+
+    </section>
+
 </form>
+
 <section class="card">
-  <div class="card-h"><h2>Recent bills</h2></div>
-  <div class="scroll"><table class="tbl">
-    <caption class="sr">Recent utility bills</caption>
-    <thead><tr><th>Bill</th><th>Provider</th><th>Period</th><th class="r">Total</th><th>Status</th><th>Copy</th></tr></thead>
-    <tbody>
-@foreach (var b in Model.Recent) {
-    <tr><td><strong>@b.Utility</strong></td><td>@b.Provider</td><td>@b.Period</td><td class="r num">@b.Total</td><td><span class="badge @b.Status">@b.StatusText</span></td><td><a class="link" href="#"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>@b.FileName</a></td></tr>
-}
-    </tbody>
-  </table></div>
+
+    <div class="card-h">
+        <h2>Recent bills</h2>
+    </div>
+
+    <div class="scroll">
+
+        <table class="tbl">
+
+            <caption class="sr">
+                Recent utility bills
+            </caption>
+
+            <thead>
+                <tr>
+                    <th>Bill</th>
+                    <th>Provider</th>
+                    <th>Period</th>
+                    <th class="r">Total</th>
+                    <th>Status</th>
+                    <th>Copy</th>
+                </tr>
+            </thead>
+
+            <tbody>
+
+                @foreach (var b in Model.Recent)
+                {
+                    <tr>
+
+                        <td>
+                            <strong>@b.Utility</strong>
+                        </td>
+
+                        <td>@b.Provider</td>
+
+                        <td>@b.Period</td>
+
+                        <td class="r num">
+                            @b.Total
+                        </td>
+
+                        <td>
+                            <span class="badge @b.Status">
+                                @b.StatusText
+                            </span>
+                        </td>
+
+                        <td>
+                            @b.FileName
+                        </td>
+
+                    </tr>
+                }
+
+            </tbody>
+
+        </table>
+
+    </div>
+
 </section>
+
+<script>
+
+    <script>
+        (function () {
+
+            const fileInput = document.getElementById("BillFile");
+            const fileName = document.getElementById("selectedFileName");
+            const fileSize = document.getElementById("selectedFileSize");
+            const confirmButton = document.getElementById("confirmSplitButton");
+
+            const maxSize = 5 * 1024 * 1024;
+
+            const allowedExtensions = [
+                ".jpg",
+                ".jpeg",
+                ".png",
+                ".pdf"
+            ];
+
+            fileInput.addEventListener("change", function () {
+
+                const file = fileInput.files[0];
+
+                confirmButton.disabled = true;
+
+                if (!file) {
+                    fileName.textContent = "No new file selected";
+                    fileSize.textContent = "A provider bill is required for every confirmation.";
+                    return;
+                }
+
+                const extension = file.name
+                    .substring(file.name.lastIndexOf("."))
+                    .toLowerCase();
+
+                if (!allowedExtensions.includes(extension)) {
+
+                    alert("Only JPG, JPEG, PNG, and PDF files are allowed.");
+
+                    fileInput.value = "";
+
+                    fileName.textContent = "No new file selected";
+                    fileSize.textContent = "Invalid file type.";
+
+                    return;
+                }
+
+                if (file.size === 0 || file.size > maxSize) {
+
+                    alert("The file must be greater than zero bytes and must not exceed 5 MB.");
+
+                    fileInput.value = "";
+
+                    fileName.textContent = "No new file selected";
+                    fileSize.textContent = "Invalid file size.";
+
+                    return;
+                }
+
+                fileName.textContent = file.name;
+
+                fileSize.textContent =
+                    (file.size / 1024).toFixed(2) + " KB";
+
+                confirmButton.disabled = false;
+
+            });
+
+        })();
+    </script>
+
+}
