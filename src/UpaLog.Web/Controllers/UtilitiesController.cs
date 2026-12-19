@@ -9,16 +9,62 @@ namespace UpaLog.Web.Controllers;
 public class UtilitiesController : Controller
 {
     private readonly IUtilityService _utilities;
+    private readonly IUtilityFileStorageService _fileStorage;
 
-    public UtilitiesController(IUtilityService utilities)
+    public UtilitiesController(
+        IUtilityService utilities,
+        IUtilityFileStorageService fileStorage)
     {
         _utilities = utilities;
+        _fileStorage = fileStorage;
     }
 
     [HttpGet]
     public IActionResult Index()
     {
         return View(_utilities.Get());
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> BillFile(
+        string? key,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return NotFound();
+        }
+
+        Stream? stream;
+        try
+        {
+            stream = await _fileStorage.OpenReadAsync(key, cancellationToken);
+        }
+        catch (InvalidOperationException)
+        {
+            return NotFound();
+        }
+
+        if (stream is null)
+        {
+            return NotFound();
+        }
+
+        var contentType = Path.GetExtension(key).ToLowerInvariant() switch
+        {
+            ".pdf" => "application/pdf",
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".png" => "image/png",
+            _ => null
+        };
+
+        if (contentType is null)
+        {
+            await stream.DisposeAsync();
+            return NotFound();
+        }
+
+        return File(stream, contentType);
     }
 
     [HttpPost]

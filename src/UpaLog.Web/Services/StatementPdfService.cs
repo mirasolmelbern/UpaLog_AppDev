@@ -35,7 +35,7 @@ public sealed class StatementPdfService
                 page.PageColor(Colors.White);
 
                 page.DefaultTextStyle(style =>
-                    style.FontFamily("Arial").FontSize(9));
+                    style.FontFamily("Lato").FontSize(9));
 
                 page.Header().Column(header =>
                 {

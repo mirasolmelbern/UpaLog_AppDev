@@ -6,4 +6,5 @@ obj/
 appsettings.Development.json
 appsettings.Local.json
 uploads/
+App_Data/
 *.log

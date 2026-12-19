@@ -15,13 +15,6 @@
     </div>
 </div>
 
-@if (TempData["Flash"] != null)
-{
-    <div class="card" role="status">
-        @TempData["Flash"]
-    </div>
-}
-
 <form method="post"
       enctype="multipart/form-data"
       asp-controller="Utilities"
@@ -216,10 +209,27 @@
                     Maximum file size: 5 MB.
                 </p>
 
-                <p class="help">
-                    Previously recorded sample attachment:
-                    @Model.AttachedFile
-                </p>
+                <div id="billFilePreview" class="file-preview" hidden></div>
+
+                @if (!string.IsNullOrWhiteSpace(Model.AttachedFile))
+                {
+                    <p class="help">
+                        Previously recorded attachment:
+                        @if (!string.IsNullOrWhiteSpace(Model.AttachedStorageKey))
+                        {
+                            <a class="link"
+                               asp-controller="Utilities"
+                               asp-action="BillFile"
+                               asp-route-key="@Model.AttachedStorageKey"
+                               target="_blank"
+                               rel="noopener noreferrer">@Model.AttachedFile</a>
+                        }
+                        else
+                        {
+                            @Model.AttachedFile
+                        }
+                    </p>
+                }
 
             </div>
 
@@ -266,48 +276,61 @@
 
                 <tbody>
 
-                    @foreach (var r in Model.Readings)
+                    @if (Model.Readings.Count == 0)
                     {
                         <tr>
-
-                            <td>
-                                <strong>@r.Room</strong>
-                                <span class="cell-sub">
-                                    @r.Tenant
-                                </span>
+                            <td colspan="5">
+                                No occupied rooms are available for utility billing.
                             </td>
-
-                            <td class="r num">
-                                @r.Previous
-                            </td>
-
-                            <td class="r">
-
-                                <label class="sr"
-                                       for="reading-@r.RoomId">
-                                    @r.Room current reading
-                                </label>
-
-                                <input id="reading-@r.RoomId"
-                                       name="Reading-@r.RoomId"
-                                       class="in cell-in num"
-                                       type="number"
-                                       min="0"
-                                       step="any"
-                                       value="@r.Current"
-                                       required />
-
-                            </td>
-
-                            <td class="r num">
-                                @r.Used
-                            </td>
-
-                            <td class="r num">
-                                @r.Share
-                            </td>
-
                         </tr>
+                    }
+                    else
+                    {
+                        @foreach (var r in Model.Readings)
+                        {
+                            <tr data-reading-row="true"
+                                data-room-id="@r.RoomId"
+                                data-previous="@r.Previous.Replace(",", "")">
+
+                                <td>
+                                    <strong>@r.Room</strong>
+                                    <span class="cell-sub">
+                                        @r.Tenant
+                                    </span>
+                                </td>
+
+                                <td class="r num">
+                                    @r.Previous
+                                </td>
+
+                                <td class="r">
+
+                                    <label class="sr"
+                                           for="reading-@r.RoomId">
+                                        @r.Room current reading
+                                    </label>
+
+                                    <input id="reading-@r.RoomId"
+                                           name="Reading-@r.RoomId"
+                                           class="in cell-in num"
+                                           type="number"
+                                           min="0"
+                                           step="any"
+                                           value="@r.Current"
+                                           required />
+
+                                </td>
+
+                                <td class="r num js-used">
+                                    @r.Used
+                                </td>
+
+                                <td class="r num js-share">
+                                    @r.Share
+                                </td>
+
+                            </tr>
+                        }
                     }
 
                 </tbody>
@@ -318,11 +341,11 @@
                             Total
                         </td>
 
-                        <td class="r num">
+                        <td class="r num" id="totalUsedCell">
                             @Model.TotalUsed
                         </td>
 
-                        <td class="r num">
+                        <td class="r num" id="totalShareCell">
                             @Model.TotalShare
                         </td>
                     </tr>
@@ -417,7 +440,21 @@
                         </td>
 
                         <td>
-                            @b.FileName
+                            @if (!string.IsNullOrWhiteSpace(b.StorageKey))
+                            {
+                                <a class="link"
+                                   asp-controller="Utilities"
+                                   asp-action="BillFile"
+                                   asp-route-key="@b.StorageKey"
+                                   target="_blank"
+                                   rel="noopener noreferrer">
+                                    @b.FileName
+                                </a>
+                            }
+                            else
+                            {
+                                @b.FileName
+                            }
                         </td>
 
                     </tr>
@@ -432,74 +469,209 @@
 </section>
 
 <script>
+    (function () {
+        const fileInput = document.getElementById("BillFile");
+        const fileName = document.getElementById("selectedFileName");
+        const fileSize = document.getElementById("selectedFileSize");
+        const filePreview = document.getElementById("billFilePreview");
+        const confirmButton = document.getElementById("confirmSplitButton");
+        const uploadRequirement = document.getElementById("uploadRequirement");
+        const billTotalInput = document.getElementById("BillTotal");
+        const readingRows = Array.from(document.querySelectorAll("tr[data-reading-row='true']"));
+        const totalUsedCell = document.getElementById("totalUsedCell");
+        const totalShareCell = document.getElementById("totalShareCell");
 
-    <script>
-        (function () {
+        const maxSize = 5 * 1024 * 1024;
+        const allowedExtensions = [".jpg", ".jpeg", ".png", ".pdf"];
+        let hasValidFile = false;
+        let hasValidReadings = readingRows.length > 0;
+        let previewObjectUrl = null;
 
-            const fileInput = document.getElementById("BillFile");
-            const fileName = document.getElementById("selectedFileName");
-            const fileSize = document.getElementById("selectedFileSize");
-            const confirmButton = document.getElementById("confirmSplitButton");
+        function clearPreview() {
+            if (previewObjectUrl) {
+                URL.revokeObjectURL(previewObjectUrl);
+                previewObjectUrl = null;
+            }
+            if (filePreview) {
+                filePreview.innerHTML = "";
+                filePreview.hidden = true;
+            }
+        }
 
-            const maxSize = 5 * 1024 * 1024;
+        function updateSubmitState() {
+            confirmButton.disabled = !(hasValidFile && hasValidReadings && readingRows.length > 0);
+            if (!uploadRequirement) return;
+            if (readingRows.length === 0) {
+                uploadRequirement.textContent = "Add at least one occupied room before confirming a utility split.";
+            } else if (!hasValidFile) {
+                uploadRequirement.textContent = "Attach a valid provider bill before confirming the split.";
+            } else if (!hasValidReadings) {
+                uploadRequirement.textContent = "Ensure the bill total is positive and all current readings are at least their previous readings.";
+            } else {
+                uploadRequirement.textContent = "Provider bill attached and meter readings look valid.";
+            }
+        }
 
-            const allowedExtensions = [
-                ".jpg",
-                ".jpeg",
-                ".png",
-                ".pdf"
-            ];
+        function formatNumber(value) {
+            return Number.isInteger(value) ? value.toString() : value.toFixed(2).replace(/\.?0+$/, "");
+        }
 
+        function formatPeso(value) {
+            return "₱" + value.toLocaleString("en-PH", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            });
+        }
+
+        function recalculateSplit() {
+            if (readingRows.length === 0) {
+                hasValidReadings = false;
+                updateSubmitState();
+                return;
+            }
+
+            const billTotal = parseFloat(billTotalInput.value);
+            const consumptions = [];
+            let readingsValid = !Number.isNaN(billTotal) && billTotal > 0;
+
+            readingRows.forEach(function (row) {
+                const previous = parseFloat(row.getAttribute("data-previous"));
+                const input = row.querySelector("input[name^='Reading-']");
+                const usedCell = row.querySelector(".js-used");
+                const shareCell = row.querySelector(".js-share");
+                const current = parseFloat(input.value);
+
+                if (Number.isNaN(previous) || Number.isNaN(current) || current < 0 || current < previous) {
+                    readingsValid = false;
+                    row.classList.add("hot");
+                    usedCell.textContent = "—";
+                    shareCell.textContent = "—";
+                    consumptions.push(0);
+                } else {
+                    row.classList.remove("hot");
+                    const used = current - previous;
+                    usedCell.textContent = formatNumber(used);
+                    consumptions.push(used);
+                }
+            });
+
+            const totalUsed = consumptions.reduce(function (sum, v) { return sum + v; }, 0);
+            if (totalUsedCell) {
+                totalUsedCell.textContent = readingsValid ? formatNumber(totalUsed) : "—";
+            }
+
+            if (!readingsValid || totalUsed <= 0) {
+                hasValidReadings = false;
+                readingRows.forEach(function (row) {
+                    row.querySelector(".js-share").textContent = "—";
+                });
+                if (totalShareCell) {
+                    totalShareCell.textContent = "—";
+                }
+                updateSubmitState();
+                return;
+            }
+
+            const rawShares = consumptions.map(function (used) {
+                return (used / totalUsed) * billTotal;
+            });
+
+            const roundedShares = rawShares.map(function (share) {
+                return Math.round(share);
+            });
+
+            const roundedSum = roundedShares.reduce(function (sum, v) { return sum + v; }, 0);
+            const remainder = Math.round((billTotal - roundedSum) * 100) / 100;
+            let largestIndex = 0;
+            for (let i = 1; i < rawShares.length; i++) {
+                if (rawShares[i] > rawShares[largestIndex]) {
+                    largestIndex = i;
+                }
+            }
+            roundedShares[largestIndex] = Math.round((roundedShares[largestIndex] + remainder) * 100) / 100;
+
+            readingRows.forEach(function (row, idx) {
+                row.querySelector(".js-share").textContent = formatPeso(roundedShares[idx]);
+            });
+
+            if (totalShareCell) {
+                totalShareCell.textContent = formatPeso(billTotal);
+            }
+
+            hasValidReadings = true;
+            updateSubmitState();
+        }
+
+        if (fileInput) {
             fileInput.addEventListener("change", function () {
-
                 const file = fileInput.files[0];
-
-                confirmButton.disabled = true;
+                hasValidFile = false;
+                clearPreview();
 
                 if (!file) {
                     fileName.textContent = "No new file selected";
                     fileSize.textContent = "A provider bill is required for every confirmation.";
+                    updateSubmitState();
                     return;
                 }
 
-                const extension = file.name
-                    .substring(file.name.lastIndexOf("."))
-                    .toLowerCase();
+                const dotIndex = file.name.lastIndexOf(".");
+                const extension = dotIndex >= 0
+                    ? file.name.substring(dotIndex).toLowerCase()
+                    : "";
 
                 if (!allowedExtensions.includes(extension)) {
-
-                    alert("Only JPG, JPEG, PNG, and PDF files are allowed.");
-
                     fileInput.value = "";
-
                     fileName.textContent = "No new file selected";
-                    fileSize.textContent = "Invalid file type.";
-
+                    fileSize.textContent = "Only JPG, JPEG, PNG, and PDF files are allowed.";
+                    updateSubmitState();
                     return;
                 }
 
                 if (file.size === 0 || file.size > maxSize) {
-
-                    alert("The file must be greater than zero bytes and must not exceed 5 MB.");
-
                     fileInput.value = "";
-
                     fileName.textContent = "No new file selected";
-                    fileSize.textContent = "Invalid file size.";
-
+                    fileSize.textContent = "The file must be greater than zero bytes and must not exceed 5 MB.";
+                    updateSubmitState();
                     return;
                 }
 
                 fileName.textContent = file.name;
+                fileSize.textContent = (file.size / 1024).toFixed(2) + " KB";
 
-                fileSize.textContent =
-                    (file.size / 1024).toFixed(2) + " KB";
+                if (filePreview) {
+                    if (extension === ".pdf") {
+                        const note = document.createElement("span");
+                        note.className = "help";
+                        note.textContent = "PDF ready to upload: " + file.name;
+                        filePreview.appendChild(note);
+                        filePreview.hidden = false;
+                    } else {
+                        previewObjectUrl = URL.createObjectURL(file);
+                        const img = document.createElement("img");
+                        img.src = previewObjectUrl;
+                        img.alt = "Selected provider bill preview";
+                        filePreview.appendChild(img);
+                        filePreview.hidden = false;
+                    }
+                }
 
-                confirmButton.disabled = false;
-
+                hasValidFile = true;
+                updateSubmitState();
             });
+        }
 
-        })();
-    </script>
+        if (billTotalInput) {
+            billTotalInput.addEventListener("input", recalculateSplit);
+        }
 
-}
+        readingRows.forEach(function (row) {
+            const input = row.querySelector("input[name^='Reading-']");
+            if (input) {
+                input.addEventListener("input", recalculateSplit);
+            }
+        });
+
+        recalculateSplit();
+    })();
+</script>

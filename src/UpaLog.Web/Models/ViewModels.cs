@@ -167,6 +167,7 @@ public class BillRow
     public string Status { get; set; } = "";
     public string StatusText { get; set; } = "";
     public string FileName { get; set; } = "";
+    public string? StorageKey { get; set; }
 }
 
 public class UtilitiesViewModel
@@ -180,6 +181,7 @@ public class UtilitiesViewModel
     public string DueDate { get; set; } = "";
     public string AttachedFile { get; set; } = "";
     public string AttachedSize { get; set; } = "";
+    public string? AttachedStorageKey { get; set; }
     public string UsedUnit { get; set; } = "";
     public string TotalUsed { get; set; } = "";
     public string TotalShare { get; set; } = "";
@@ -222,6 +224,7 @@ public class ProviderRef
 
 public class StatementDetail
 {
+    public int Id { get; set; }
     public string Number { get; set; } = "";
     public string Property { get; set; } = "";
     public string Address { get; set; } = "";

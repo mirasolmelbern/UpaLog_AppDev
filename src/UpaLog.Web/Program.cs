@@ -20,6 +20,10 @@ builder.Services.AddAuthorization(o =>
     o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 
 // UI phase: fake data. When the database is ready, swap each Fake* for its EF Core version, one line each.
+builder.Services.AddSingleton<IUtilityFileStorageService, UtilityFileStorageService>();
+builder.Services.AddSingleton<UtilityCalculationService>();
+builder.Services.AddSingleton<StatementCalculationService>();
+builder.Services.AddSingleton<StatementPdfService>();
 builder.Services.AddSingleton<IDashboardService, FakeDashboardService>();
 builder.Services.AddSingleton<IRoomService, FakeRoomService>();
 builder.Services.AddSingleton<IUtilityService, FakeUtilityService>();

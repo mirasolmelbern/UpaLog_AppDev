@@ -73,6 +73,10 @@ public class MoveOutInput
 
 public class StatementRequest
 {
+    [Range(1, int.MaxValue, ErrorMessage = "Please select a tenant.")]
     public int TenantId { get; set; }
+
+    [Required(ErrorMessage = "Billing period is required.")]
+    [StringLength(100)]
     public string Period { get; set; } = "";
 }

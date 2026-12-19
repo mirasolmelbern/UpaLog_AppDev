@@ -2,6 +2,10 @@
 @{
     ViewData["Title"] = "Statements";
     ViewData["Nav"] = "Statements";
+    var selectedId = Model.Selected.Id > 0
+        ? Model.Selected.Id
+        : Model.History.FirstOrDefault()?.Id ?? 0;
+    var hasStatement = selectedId > 0 && Model.History.Count > 0;
 }
 <div class="head">
   <div><h1>Billing statements</h1><p class="sub">One statement per tenant per period, backed by the provider's bill.</p></div>
@@ -10,25 +14,65 @@
   <div class="col">
     <form class="card" method="post" asp-controller="Statements" asp-action="Generate">
       <h2>New statement</h2>
-      <div class="field"><label for="tn">Tenant</label><select id="tn" name="TenantId" class="in">
+      <div asp-validation-summary="All" class="validation-summary" role="alert"></div>
+      <div class="field"><label for="tn">Tenant</label><select id="tn" name="TenantId" class="in" required disabled="@(Model.Tenants.Count == 0)">
+@if (Model.Tenants.Count == 0)
+{
+        <option value="">No active tenants available</option>
+}
+else
+{
 @foreach (var t in Model.Tenants) {
         <option value="@t.Value">@t.Text</option>
 }
+}
       </select></div>
-      <div class="field"><label for="pd">Billing period</label><input id="pd" name="Period" class="in" value="@Model.DefaultPeriod"></div>
-      <button type="submit" class="btn btn-p block">Generate statement</button>
-      <p class="help">The utility bill for the period must be attached first.</p>
+      <div class="field"><label for="pd">Billing period</label><input id="pd" name="Period" class="in" value="@Model.DefaultPeriod" maxlength="100" required></div>
+      <button type="submit" class="btn btn-p block" disabled="@(Model.Tenants.Count == 0)">Generate statement</button>
+      <p class="help">@(Model.Tenants.Count == 0 ? "Assign an active tenant to a room before generating statements." : "The utility bill for the period must be attached first.")</p>
     </form>
     <div class="card">
       <h2>History</h2>
+@if (Model.History.Count == 0)
+{
+      <p class="help">No statements generated yet.</p>
+}
+else
+{
       <ul class="list">
 @foreach (var h in Model.History) {
-        <li class="li"><div><strong>@h.Room · @h.Period</strong><span class="cell-sub">@h.Tenant · @h.Generated</span></div><div class="li-r"><span class="num">@h.Total</span><a class="link" asp-controller="Statements" asp-action="Index" asp-route-id="@h.Id">Open</a></div></li>
+        var isCurrent = h.Id == selectedId;
+        <li class="li @(isCurrent ? "active" : "")">
+          <div><strong>@h.Room · @h.Period</strong><span class="cell-sub">@h.Tenant · @h.Generated</span></div>
+          <div class="li-r">
+            <span class="num">@h.Total</span>
+            @if (isCurrent)
+            {
+              <span class="badge b-soon">Viewing</span>
+            }
+            else
+            {
+              <a class="link" asp-controller="Statements" asp-action="Index" asp-route-id="@h.Id">Open</a>
+            }
+          </div>
+        </li>
 }
       </ul>
+}
     </div>
   </div>
   <article class="paper" aria-label="Statement preview">
+@if (!hasStatement)
+{
+    <div class="paper-top">
+      <div class="paper-brand"><img src="~/img/upalog-icon.svg" alt="" width="40" height="40"><div><strong>@Model.Selected.Property</strong><span>@Model.Selected.Address</span></div></div>
+      <div class="paper-no"><span class="k">Statement no.</span><strong class="num">—</strong></div>
+    </div>
+    <h2 class="paper-title">No statement selected</h2>
+    <p class="help">Generate a billing statement using the form on the left to preview charges and download a PDF copy.</p>
+}
+else
+{
     <div class="paper-top">
       <div class="paper-brand"><img src="~/img/upalog-icon.svg" alt="" width="40" height="40"><div><strong>@Model.Selected.Property</strong><span>@Model.Selected.Address</span></div></div>
       <div class="paper-no"><span class="k">Statement no.</span><strong class="num">@Model.Selected.Number</strong></div>
@@ -54,6 +98,12 @@
     </table></div>
     <div class="due"><span>Total amount due</span><strong class="num">@Model.Selected.TotalDue</strong></div>
     <h3 class="paper-h3">Provider bill reference</h3>
+@if (Model.Selected.Refs.Count == 0)
+{
+    <p class="help">No utility provider bills are attached to this statement period.</p>
+}
+else
+{
 @foreach (var r in Model.Selected.Refs) {
     <dl class="ref">
       <div><dt>Provider</dt><dd>@r.Provider · @r.Utility</dd></div>
@@ -63,7 +113,9 @@
       <div><dt>Bill total</dt><dd class="num">@r.BillTotal</dd></div>
     </dl>
 }
-    <div class="attach"><span class="chip-ic"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg></span><div><strong>Copy of the provider's bill attached</strong><span>Page 2 of the PDF</span></div></div>
-    <div class="row"><a class="btn btn-p" asp-controller="Statements" asp-action="Download" asp-route-id="1"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Download PDF</a></div>
+    <div class="attach"><span class="chip-ic"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg></span><div><strong>Copy of the provider's bill referenced</strong><span>Included in PDF summary</span></div></div>
+}
+    <div class="row"><a class="btn btn-p" asp-controller="Statements" asp-action="Download" asp-route-id="@selectedId"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Download PDF</a></div>
+}
   </article>
 </section>
