@@ -42,11 +42,30 @@ builder.Services.ConfigureApplicationCookie(o =>
 builder.Services.AddAuthorization(o =>
     o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 
-// UI phase: fake data. When the database is ready, swap each Fake* for its EF Core version, one line each.
-builder.Services.AddSingleton<IDashboardService, FakeDashboardService>();
-builder.Services.AddSingleton<IRoomService, FakeRoomService>();
-builder.Services.AddSingleton<IUtilityService, FakeUtilityService>();
-builder.Services.AddSingleton<IStatementService, FakeStatementService>();
+builder.Services.AddHttpContextAccessor();
+
+var hasDefaultConnection = !string.IsNullOrWhiteSpace(
+    builder.Configuration.GetConnectionString("DefaultConnection"));
+
+if (hasDefaultConnection)
+{
+    builder.Services.AddScoped<IDashboardService, EfDashboardService>();
+    builder.Services.AddScoped<IRoomService, EfRoomService>();
+    builder.Services.AddScoped<IUtilityService, EfUtilityService>();
+    builder.Services.AddScoped<IStatementService, EfStatementService>();
+}
+else if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddSingleton<IDashboardService, FakeDashboardService>();
+    builder.Services.AddSingleton<IRoomService, FakeRoomService>();
+    builder.Services.AddSingleton<IUtilityService, FakeUtilityService>();
+    builder.Services.AddSingleton<IStatementService, FakeStatementService>();
+}
+else
+{
+    throw new InvalidOperationException(
+        "ConnectionStrings:DefaultConnection must be configured outside Development.");
+}
 
 var app = builder.Build();
 
