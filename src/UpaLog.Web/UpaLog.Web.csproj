@@ -5,6 +5,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UserSecretsId>upalog-web-9b7d9a7a-30c8-4717-a17f-f9e3800da529</UserSecretsId>
   </PropertyGroup>
+	
+	<ItemGroup>
+		<PackageReference Include="QuestPDF" Version="2026.9.2" />
+	</ItemGroup>
+
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.0" />

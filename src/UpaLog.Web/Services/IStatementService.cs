@@ -6,4 +6,5 @@ public interface IStatementService
 {
     StatementsViewModel Get(int? id);
     int Generate(StatementRequest request);
+    StatementCalculationResult? GetCalculationResult(int id) => null;
 }

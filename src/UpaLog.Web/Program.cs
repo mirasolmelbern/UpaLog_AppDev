@@ -42,6 +42,12 @@ builder.Services.ConfigureApplicationCookie(o =>
 builder.Services.AddAuthorization(o =>
     o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 
+// Utilities and statements helpers
+builder.Services.AddSingleton<IUtilityFileStorageService, UtilityFileStorageService>();
+builder.Services.AddSingleton<UtilityCalculationService>();
+builder.Services.AddSingleton<StatementCalculationService>();
+builder.Services.AddSingleton<StatementPdfService>();
+
 builder.Services.AddHttpContextAccessor();
 
 var hasDefaultConnection = !string.IsNullOrWhiteSpace(
@@ -68,7 +74,7 @@ else
 }
 
 var app = builder.Build();
-
+  
 await DbSeeder.SeedAsync(app.Services, app.Configuration, app.Environment, app.Logger);
 
 if (!app.Environment.IsDevelopment())
