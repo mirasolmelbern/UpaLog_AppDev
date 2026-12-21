@@ -1,4 +1,6 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using UpaLog.Web.Data;
 using UpaLog.Web.Models;
 using UpaLog.Web.Services;
 
@@ -33,15 +35,14 @@ public class RoomsController : Controller
         return RedirectToAction(nameof(Details), new { id = input.RoomId });
     }
 
-    [HttpGet]
+    [HttpGet, Authorize(Roles = AppRoles.Landlord)]
     public IActionResult MoveOut(int id)
     {
         var summary = _rooms.GetMoveOut(id);
         return summary is null ? NotFound() : View(summary);
     }
 
-    // Landlord only: add [Authorize(Roles = "Landlord")] once sign-in exists.
-    [HttpPost, ValidateAntiForgeryToken]
+    [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = AppRoles.Landlord)]
     public IActionResult MoveOut(MoveOutInput input)
     {
         _rooms.MoveOut(input);
