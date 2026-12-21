@@ -2,6 +2,8 @@
 @{
     ViewData["Title"] = "Rooms";
     ViewData["Nav"] = "Rooms";
+    var isLandlord = User.IsInRole("Landlord");
+    var formError = ViewData.ModelState[""]?.Errors.FirstOrDefault()?.ErrorMessage;
 }
 <div class="head">
   <div><h1>Rooms</h1><p class="sub">@Model.Summary</p></div>
@@ -13,7 +15,7 @@
 </div>
 <div class="chips" role="group" aria-label="Filter rooms">
 @foreach (var c in Model.Filters) {
-  <a class="chip @c.Class" href="@c.Url">@c.Label <span>@c.Count</span></a>
+  <a class="chip @c.Class" href="@c.Url" aria-current="@(c.Class == "active" ? "true" : null)">@c.Label <span>@c.Count</span></a>
 }
 </div>
 <div class="card">
@@ -21,6 +23,9 @@
     <caption class="sr">All rooms</caption>
     <thead><tr><th>Room</th><th>Contact</th><th class="r">Rent</th><th>Due</th><th>Status</th><th class="r">Balance</th><th><span class="sr">Open</span></th></tr></thead>
     <tbody>
+@if (Model.Rooms.Count == 0) {
+    <tr><td colspan="7"><p class="help">@(string.IsNullOrEmpty(Model.Query) ? "No rooms here yet." : $"No rooms match \"{Model.Query}\".")</p></td></tr>
+}
 @foreach (var r in Model.Rooms) {
     <tr class="@r.RowClass">
       <td><div class="who-cell"><span class="avatar sm @r.AvatarClass">@r.Initials</span><div><strong>@r.Number</strong><span>@r.Tenant</span></div></div></td>
@@ -35,12 +40,17 @@
     </tbody>
   </table></div>
 </div>
-<details class="card add">
+@if (isLandlord) {
+<details class="card add" open="@Model.AddRoomOpen">
   <summary><span class="chip-ic"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></span>Add a room</summary>
-  <form method="post" asp-controller="Rooms" asp-action="Create" class="fields">
-    <div class="field"><label for="rn">Room number</label><input id="rn" name="RoomNumber" class="in" placeholder="Room 9" required></div>
-    <div class="field"><label for="rr">Monthly rent (₱)</label><input id="rr" name="MonthlyRent" class="in num" inputmode="decimal" placeholder="4,500.00" required></div>
-    <div class="field"><label for="rd">Rent is due on day</label><input id="rd" name="DueDay" class="in num" inputmode="numeric" placeholder="5" required></div>
+  <form method="post" asp-controller="Rooms" asp-action="Create" class="fields" novalidate>
+    @if (formError is not null) {
+    <div class="alert f3" role="alert"><span>@formError</span></div>
+    }
+    <div class="field"><label for="rn">Room number</label><input id="rn" name="RoomNumber" class="in" placeholder="Room 9" value="@Model.NewRoom.RoomNumber" required>@Html.ValidationMessage("RoomNumber", new { @class = "help", role = "alert" })</div>
+    <div class="field"><label for="rr">Monthly rent (₱)</label><input id="rr" name="MonthlyRent" class="in num" inputmode="decimal" placeholder="4500.00" value="@Model.NewRoom.MonthlyRent" required>@Html.ValidationMessage("MonthlyRent", new { @class = "help", role = "alert" })</div>
+    <div class="field"><label for="rd">Rent is due on day</label><input id="rd" name="DueDay" class="in num" inputmode="numeric" placeholder="5" value="@Model.NewRoom.DueDay" required>@Html.ValidationMessage("DueDay", new { @class = "help", role = "alert" })<span class="help">1 to 28, so every month has the date.</span></div>
     <div class="row f3"><button type="submit" class="btn btn-p">Save room</button></div>
   </form>
 </details>
+}

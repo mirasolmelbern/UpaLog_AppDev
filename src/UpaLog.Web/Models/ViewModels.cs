@@ -91,6 +91,9 @@ public class RoomsViewModel
     public string Query { get; set; } = "";
     public List<FilterChip> Filters { get; set; } = new();
     public List<RoomRow> Rooms { get; set; } = new();
+    // Rooms page: add-room form, refilled when validation fails.
+    public NewRoomInput NewRoom { get; set; } = new();
+    public bool AddRoomOpen { get; set; }
 }
 
 public class ChargeRow
@@ -124,6 +127,17 @@ public class RoomDetailViewModel
     public string ReminderText { get; set; } = "";
     public List<ChargeRow> Charges { get; set; } = new();
     public List<PaymentRow> Payments { get; set; } = new();
+    // Added for the Rooms pages (feature/rooms).
+    public bool IsVacant { get; set; }
+    public string OverdueAmount { get; set; } = "";
+    public PaymentInput Payment { get; set; } = new();
+    /// <summary>Shown when a payment is more than the balance: "Record the extra as advance?".</summary>
+    public string AdvanceQuestion { get; set; } = "";
+    /// <summary>Payment just saved, for the "Download receipt" link.</summary>
+    public int? SavedPaymentId { get; set; }
+    public EditRoomInput EditRoom { get; set; } = new();
+    public bool EditOpen { get; set; }
+    public NewTenantInput NewTenant { get; set; } = new();
 }
 
 public class SettlementLine
@@ -145,6 +159,11 @@ public class MoveOutViewModel
     public string RefundDue { get; set; } = "";
     public List<ChargeRow> Charges { get; set; } = new();
     public List<SettlementLine> Lines { get; set; } = new();
+    // Added for the Rooms pages (feature/rooms).
+    public MoveOutInput Form { get; set; } = new();
+    /// <summary>Set when the advance and deposit don't cover everything.</summary>
+    public string TenantOwes { get; set; } = "";
+    public string Warning { get; set; } = "";
 }
 
 public class ReadingRow
@@ -246,4 +265,23 @@ public class StatementsViewModel
     public string DefaultPeriod { get; set; } = "";
     public List<StatementRow> History { get; set; } = new();
     public StatementDetail Selected { get; set; } = new();
+}
+
+// Payment receipt (FR-10), shown on the statement-style paper.
+public class ReceiptViewModel
+{
+    public int PaymentId { get; set; }
+    public string Number { get; set; } = "";
+    public string Property { get; set; } = "";
+    public string Address { get; set; } = "";
+    public int RoomId { get; set; }
+    public string Room { get; set; } = "";
+    public string Tenant { get; set; } = "";
+    public string Date { get; set; } = "";
+    public string Method { get; set; } = "";
+    public string Reference { get; set; } = "";
+    public string Amount { get; set; } = "";
+    public string RemainingBalance { get; set; } = "";
+    public string RecordedBy { get; set; } = "";
+    public List<StatementItem> AppliedTo { get; set; } = new();
 }

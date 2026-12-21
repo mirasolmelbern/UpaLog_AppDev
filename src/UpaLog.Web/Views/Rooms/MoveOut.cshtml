@@ -2,6 +2,8 @@
 @{
     ViewData["Title"] = "Move out";
     ViewData["Nav"] = "Rooms";
+    var formError = ViewData.ModelState[""]?.Errors.FirstOrDefault()?.ErrorMessage;
+    var f = Model.Form;
 }
 <a class="back" asp-controller="Rooms" asp-action="Details" asp-route-id="@Model.RoomId"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg>Back to @Model.Number</a>
 <div class="head">
@@ -21,8 +23,12 @@
 }
         </tbody>
       </table></div>
+      @if (Model.TenantOwes.Length > 0) {
+      <div class="due"><span>Tenant still owes</span><strong class="num">@Model.TenantOwes</strong></div>
+      } else {
       <div class="due"><span>Deposit to return</span><strong class="num">@Model.RefundDue</strong></div>
-      <p class="help">The advance pays the oldest charges first. The deposit then covers what is left, and anything remaining is returned to the tenant.</p>
+      }
+      <p class="help">The advance pays the oldest charges first. The deposit then covers what is left, deductions are subtracted, and anything remaining is returned to the tenant.</p>
     </div>
     <div class="card">
       <div class="card-h"><h2>Unpaid charges</h2></div>
@@ -30,6 +36,9 @@
         <caption class="sr">Unpaid charges</caption>
         <thead><tr><th>Period</th><th>Type</th><th class="r">Amount</th><th>Due</th><th>Status</th></tr></thead>
         <tbody>
+@if (Model.Charges.Count == 0) {
+        <tr><td colspan="5"><p class="help">Nothing unpaid.</p></td></tr>
+}
 @foreach (var c in Model.Charges) {
         <tr class="@c.RowClass"><td>@c.Period</td><td>@c.Type</td><td class="r num">@c.Amount</td><td>@c.Due</td><td><span class="badge @c.Status">@c.StatusText</span></td></tr>
 }
@@ -37,15 +46,25 @@
       </table></div>
     </div>
   </div>
-  <form class="card" method="post" asp-controller="Rooms" asp-action="MoveOut">
+  <form class="card" method="post" asp-controller="Rooms" asp-action="MoveOut" novalidate>
     <input type="hidden" name="RoomId" value="@Model.RoomId">
     <h2>Confirm move-out</h2>
+    @if (formError is not null) {
+    <div class="alert" role="alert"><span>@formError</span></div>
+    }
+    @if (Model.Warning.Length > 0) {
+    <div class="alert" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-wallet"/></svg><span>@Model.Warning The move-out can still be confirmed; the amount stays as the tenant's balance.</span></div>
+    }
     <div class="alert" role="note"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg><span>This ends the tenancy and marks @Model.Number as vacant. Payment history is kept.</span></div>
-    <div class="field"><label for="mo">Move-out date</label><input id="mo" name="MoveOutDate" class="in num" type="date" value="@Model.MoveOutDate" required></div>
-    <div class="field"><label for="dd">Deductions (₱)</label><input id="dd" name="Deductions" class="in num" inputmode="decimal" value="0.00"></div>
-    <div class="field"><label for="rs">Reason for deductions <span class="opt">optional</span></label><textarea id="rs" name="Reason" class="in ta short" placeholder="e.g. Repaired bathroom door"></textarea></div>
-    <div class="field"><label for="rm">Return deposit by</label><select id="rm" name="RefundMethod" class="in"><option>Cash</option><option>GCash</option><option>Bank transfer</option></select></div>
-    <button type="submit" class="btn btn-p block">Confirm move-out</button>
+    <div class="field"><label for="mo">Move-out date</label><input id="mo" name="MoveOutDate" class="in num" type="date" value="@(f.MoveOutDate?.ToString("yyyy-MM-dd") ?? Model.MoveOutDate)" required>@Html.ValidationMessage("MoveOutDate", new { @class = "help", role = "alert" })</div>
+    <div class="field"><label for="dd">Deductions (₱)</label><input id="dd" name="Deductions" class="in num" inputmode="decimal" value="@(f.Deductions?.ToString("0.00") ?? "0.00")">@Html.ValidationMessage("Deductions", new { @class = "help", role = "alert" })</div>
+    <div class="field"><label for="rs">Reason for deductions <span class="opt">needed if there are deductions</span></label><textarea id="rs" name="Reason" class="in ta short" placeholder="e.g. Repaired bathroom door">@f.Reason</textarea>@Html.ValidationMessage("Reason", new { @class = "help", role = "alert" })</div>
+    <div class="field"><label for="rm">Return deposit by</label><select id="rm" name="RefundMethod" class="in">
+      @foreach (var m in new[] { "Cash", "GCash", "Bank transfer" }) { <option selected="@(m == f.RefundMethod)">@m</option> }
+    </select></div>
+    <button type="submit" class="btn btn-g block" name="step" value="preview">Update settlement</button>
+    <button type="submit" class="btn btn-p block" name="step" value="confirm" onclick="return confirm('Confirm the move-out of @Model.Tenant? @Model.Number will become vacant.');">Confirm move-out</button>
     <a class="btn btn-g block" asp-controller="Rooms" asp-action="Details" asp-route-id="@Model.RoomId">Cancel</a>
+    <p class="help">After changing the deductions, press Update settlement to see the new total before you confirm.</p>
   </form>
 </section>

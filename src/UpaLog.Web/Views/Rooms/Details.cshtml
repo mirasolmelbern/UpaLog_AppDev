@@ -2,19 +2,56 @@
 @{
     ViewData["Title"] = Model.Number;
     ViewData["Nav"] = "Rooms";
+    var isLandlord = User.IsInRole("Landlord");
+    var formError = ViewData.ModelState[""]?.Errors.FirstOrDefault()?.ErrorMessage;
+    var p = Model.Payment;
 }
 <a class="back" asp-controller="Rooms" asp-action="Index"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg>All rooms</a>
 <div class="head">
-  <div class="who-cell big"><span class="avatar lg av1">@Model.Initials</span><div><h1>@Model.Number</h1><p class="sub">@Model.Tenant · <span class="num">@Model.Contact</span></p></div></div>
+  <div class="who-cell big"><span class="avatar lg @(Model.IsVacant ? "av-vac" : "av1")">@Model.Initials</span><div><h1>@Model.Number</h1>
+    <p class="sub">@if (Model.IsVacant) { <text>Vacant · <span class="num">@Model.Rent</span> a month</text> } else { <text>@Model.Tenant · <span class="num">@Model.Contact</span></text> }</p></div></div>
   <div class="row">
     <span class="badge @Model.Status">@Model.StatusText</span>
+    @if (isLandlord && !Model.IsVacant) {
     <a class="btn btn-g" asp-controller="Rooms" asp-action="MoveOut" asp-route-id="@Model.Id">Move out tenant</a>
+    }
   </div>
 </div>
+
+@if (Model.SavedPaymentId is int savedId) {
+<div class="file">
+  <span class="chip-ic"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg></span>
+  <div><strong>Receipt ready</strong><span>Download it and send it to the tenant.</span></div>
+  <a class="btn btn-s" asp-controller="Rooms" asp-action="Receipt" asp-route-id="@savedId" target="_blank"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Download receipt</a>
+</div>
+}
+@if (formError is not null) {
+<div class="alert" role="alert"><span>@formError</span></div>
+}
+
+@if (Model.IsVacant) {
+<div class="card">
+  <h2>No tenant in this room</h2>
+  @if (isLandlord) {
+  <p class="help">Add a tenant to start charging rent. The first rent charge is created on the room's due day.</p>
+  <form method="post" asp-controller="Rooms" asp-action="AddTenant" class="fields" novalidate>
+    <input type="hidden" name="RoomId" value="@Model.Id">
+    <div class="field f2"><label for="tn">Tenant name</label><input id="tn" name="Name" class="in" value="@Model.NewTenant.Name" required>@Html.ValidationMessage("Name", new { @class = "help", role = "alert" })</div>
+    <div class="field"><label for="tc">Contact number</label><input id="tc" name="Contact" class="in num" type="tel" inputmode="tel" placeholder="0917 555 0101" value="@Model.NewTenant.Contact" required>@Html.ValidationMessage("Contact", new { @class = "help", role = "alert" })</div>
+    <div class="field"><label for="tm">Move-in date</label><input id="tm" name="MoveInDate" class="in num" type="date" value="@Model.NewTenant.MoveInDate?.ToString("yyyy-MM-dd")" required>@Html.ValidationMessage("MoveInDate", new { @class = "help", role = "alert" })</div>
+    <div class="field"><label for="ta">Advance (₱)</label><input id="ta" name="Advance" class="in num" inputmode="decimal" value="@Model.NewTenant.Advance" required>@Html.ValidationMessage("Advance", new { @class = "help", role = "alert" })</div>
+    <div class="field"><label for="td">Deposit (₱)</label><input id="td" name="Deposit" class="in num" inputmode="decimal" value="@Model.NewTenant.Deposit" required>@Html.ValidationMessage("Deposit", new { @class = "help", role = "alert" })</div>
+    <div class="row f3"><button type="submit" class="btn btn-p">Add tenant</button><span class="help">The advance and deposit are held and settled at move-out.</span></div>
+  </form>
+  } else {
+  <p class="help">The landlord can add a tenant to this room.</p>
+  }
+</div>
+} else {
 <section class="stats" aria-label="Tenant summary">
-  <div class="card stat dark"><span class="k">Current balance</span><strong class="v num">@Model.Balance</strong><span class="note">Oldest charges are paid first</span></div>
+  <div class="card stat dark"><span class="k">Current balance</span><strong class="v num">@Model.Balance</strong><span class="note">Overdue <span class="num">@Model.OverdueAmount</span></span></div>
   <div class="card stat"><span class="k">Monthly rent</span><strong class="v num">@Model.Rent</strong><span class="note">@Model.DueDay</span></div>
-  <div class="card stat"><span class="k">Advance paid</span><strong class="v2 num">@Model.Advance</strong><span class="note">Deposit <span class="num">@Model.Deposit</span></span></div>
+  <div class="card stat"><span class="k">Advance held</span><strong class="v2 num">@Model.Advance</strong><span class="note">Deposit <span class="num">@Model.Deposit</span></span></div>
   <div class="card stat"><span class="k">Moved in</span><strong class="v2">@Model.MoveIn</strong><span class="note">Active tenant</span></div>
 </section>
 <section class="grid2">
@@ -25,6 +62,9 @@
         <caption class="sr">Charges</caption>
         <thead><tr><th>Period</th><th>Type</th><th class="r">Amount</th><th class="r">Paid</th><th>Due</th><th>Status</th></tr></thead>
         <tbody>
+@if (Model.Charges.Count == 0) {
+        <tr><td colspan="6"><p class="help">No charges yet. Rent is charged on the due day.</p></td></tr>
+}
 @foreach (var c in Model.Charges) {
         <tr class="@c.RowClass"><td>@c.Period</td><td>@c.Type</td><td class="r num">@c.Amount</td><td class="r num">@c.Paid</td><td>@c.Due</td><td><span class="badge @c.Status">@c.StatusText</span></td></tr>
 }
@@ -37,29 +77,67 @@
         <caption class="sr">Payments</caption>
         <thead><tr><th>Date</th><th class="r">Amount</th><th>Method</th><th>Reference</th><th>Recorded by</th><th>Receipt</th></tr></thead>
         <tbody>
-@foreach (var p in Model.Payments) {
-        <tr><td>@p.Date</td><td class="r num">@p.Amount</td><td>@p.Method</td><td class="num">@p.Reference</td><td>@p.RecordedBy</td><td><a class="link" asp-controller="Rooms" asp-action="Receipt" asp-route-id="@p.Id"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>PDF</a></td></tr>
+@if (Model.Payments.Count == 0) {
+        <tr><td colspan="6"><p class="help">No payments recorded yet.</p></td></tr>
+}
+@foreach (var pay in Model.Payments) {
+        <tr><td>@pay.Date</td><td class="r num">@pay.Amount</td><td>@pay.Method</td><td class="num">@pay.Reference</td><td>@pay.RecordedBy</td><td><a class="link" asp-controller="Rooms" asp-action="Receipt" asp-route-id="@pay.Id" target="_blank"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>PDF</a></td></tr>
 }
         </tbody>
       </table></div>
     </div>
   </div>
   <div class="col">
-    <form class="card" method="post" asp-controller="Rooms" asp-action="RecordPayment">
+    <form class="card" id="record-payment" method="post" asp-controller="Rooms" asp-action="RecordPayment" novalidate>
       <input type="hidden" name="RoomId" value="@Model.Id">
       <h2>Record payment</h2>
-      <div class="field"><label for="amt">Amount (₱)</label><input id="amt" name="Amount" class="in num" inputmode="decimal" placeholder="0.00" required></div>
-      <div class="field"><label for="dt">Date received</label><input id="dt" name="Date" class="in num" type="date" value="@Model.PaymentDate" required></div>
-      <div class="field"><label for="mth">Method</label><select id="mth" name="Method" class="in"><option>Cash</option><option>GCash</option><option>Bank transfer</option><option>Other</option></select></div>
-      <div class="field"><label for="ref">Reference number <span class="opt">optional</span></label><input id="ref" name="Reference" class="in num" placeholder="e.g. GC-48210377"></div>
+      @if (Model.AdvanceQuestion.Length > 0) {
+      <div class="alert" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-wallet"/></svg><span>This is more than the balance. Record the extra as advance?<br>@Model.AdvanceQuestion</span></div>
+      }
+      <div class="field"><label for="amt">Amount (₱)</label><input id="amt" name="Amount" class="in num" inputmode="decimal" placeholder="0.00" value="@p.Amount" required>@Html.ValidationMessage("Amount", new { @class = "help", role = "alert" })</div>
+      <div class="field"><label for="dt">Date received</label><input id="dt" name="Date" class="in num" type="date" value="@(p.Date?.ToString("yyyy-MM-dd") ?? Model.PaymentDate)" required>@Html.ValidationMessage("Date", new { @class = "help", role = "alert" })</div>
+      <div class="field"><label for="mth">Method</label><select id="mth" name="Method" class="in">
+        @foreach (var m in UpaLog.Web.Services.RoomRules.PaymentMethods) { <option selected="@(m == p.Method)">@m</option> }
+      </select>@Html.ValidationMessage("Method", new { @class = "help", role = "alert" })</div>
+      <div class="field"><label for="ref">Reference number <span class="opt">optional</span></label><input id="ref" name="Reference" class="in num" placeholder="e.g. GC-48210377" value="@p.Reference"></div>
+      @if (Model.AdvanceQuestion.Length > 0) {
+      <button type="submit" class="btn btn-p block" name="ExtraAsAdvance" value="true">Yes, record the extra as advance</button>
+      <button type="submit" class="btn btn-g block">Save with the amount above</button>
+      <p class="help">To pay only the balance, change the amount, then save.</p>
+      } else {
       <button type="submit" class="btn btn-p block">Save payment</button>
       <p class="help">The payment is applied to the oldest unpaid charge first.</p>
+      }
     </form>
+    @if (Model.ReminderText.Length > 0) {
     <div class="card">
       <h2>Payment reminder</h2>
       <label class="sr" for="rem">Reminder message</label>
-      <textarea id="rem" class="in ta" readonly>@Model.ReminderText</textarea>
+      <textarea id="rem" class="in ta">@Model.ReminderText</textarea>
       <button type="button" class="btn btn-g block" data-copy="#rem"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg>Copy message</button>
+      <p class="help">Edit the message if you like, then copy it and send it by text or chat.</p>
     </div>
+    }
   </div>
 </section>
+}
+
+@if (isLandlord) {
+<details class="card add" open="@Model.EditOpen">
+  <summary><span class="chip-ic"><svg class="ic" aria-hidden="true"><use href="#i-rooms"/></svg></span>Edit room</summary>
+  <form method="post" asp-controller="Rooms" asp-action="Edit" class="fields" novalidate>
+    <input type="hidden" name="RoomId" value="@Model.Id">
+    <div class="field"><label for="ern">Room number</label><input id="ern" name="RoomNumber" class="in" value="@Model.EditRoom.RoomNumber" required>@Html.ValidationMessage("RoomNumber", new { @class = "help", role = "alert" })</div>
+    <div class="field"><label for="err">Monthly rent (₱)</label><input id="err" name="MonthlyRent" class="in num" inputmode="decimal" value="@Model.EditRoom.MonthlyRent" required>@Html.ValidationMessage("MonthlyRent", new { @class = "help", role = "alert" })</div>
+    <div class="field"><label for="erd">Rent is due on day</label><input id="erd" name="DueDay" class="in num" inputmode="numeric" value="@Model.EditRoom.DueDay" required>@Html.ValidationMessage("DueDay", new { @class = "help", role = "alert" })</div>
+    <div class="row f3"><button type="submit" class="btn btn-p">Save changes</button><span class="help">A new rent applies from the next charge. Past charges keep their amount.</span></div>
+  </form>
+  @if (Model.IsVacant) {
+  <form method="post" asp-controller="Rooms" asp-action="Archive" asp-route-id="@Model.Id" onsubmit="return confirm('Archive @Model.Number? It will no longer show in the rooms list.');">
+    <button type="submit" class="btn btn-g">Archive room</button>
+  </form>
+  } else {
+  <p class="help">To archive this room, move the tenant out first.</p>
+  }
+</details>
+}
