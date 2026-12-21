@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using UpaLog.Web.Data;
 using UpaLog.Web.Models;
 using UpaLog.Web.Services;
 
@@ -130,7 +131,7 @@ public class RoomsController : Controller
 
     // ---------- Move-out ----------
 
-    [HttpGet, Authorize(Roles = Landlord)]
+    [HttpGet, Authorize(Roles = AppRoles.Landlord)]
     public IActionResult MoveOut(int id)
     {
         var summary = _rooms.GetMoveOut(id);
@@ -138,7 +139,7 @@ public class RoomsController : Controller
     }
 
     /// <summary>"Update settlement" posts step=preview to recalculate with the deductions typed; "Confirm move-out" posts step=confirm.</summary>
-    [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = Landlord)]
+    [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = AppRoles.Landlord)]
     public IActionResult MoveOut(MoveOutInput input, string? step)
     {
         var deductions = ModelState.IsValid && input.Deductions is > 0 ? input.Deductions.Value : 0m;

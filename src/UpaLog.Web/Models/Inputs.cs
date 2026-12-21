@@ -1,10 +1,17 @@
-using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Http;
+using System.ComponentModel.DataAnnotations;
 
 namespace UpaLog.Web.Models;
 
 // What the forms post. These are the only types controllers bind from the request.
-public class LoginInput { public string Email { get; set; } = ""; public string Password { get; set; } = ""; public bool RememberMe { get; set; } public string? ReturnUrl { get; set; } }
+
+public class LoginInput
+{
+    public string Email { get; set; } = "";
+    public string Password { get; set; } = "";
+    public bool RememberMe { get; set; }
+    public string? ReturnUrl { get; set; }
+}
 
 // ---------- Rooms (FR-01, 02, 04, 13). Messages follow spec section 8. ----------
 
@@ -88,10 +95,46 @@ public class MoveOutInput
     public string RefundMethod { get; set; } = "Cash";
 }
 
+// ---------- Utilities and statements ----------
+
 public class BillInput
 {
-    public string Utility { get; set; } = ""; public string Provider { get; set; } = ""; public string AccountNumber { get; set; } = "";
-    public string BillNumber { get; set; } = ""; public string BillPeriod { get; set; } = ""; public decimal BillTotal { get; set; }
-    public DateOnly DueDate { get; set; } public IFormFile? BillFile { get; set; }
+    [Required(ErrorMessage = "Please select a utility.")]
+    [RegularExpression("^(Electricity|Water)$",
+        ErrorMessage = "Select Electricity or Water.")]
+    public string Utility { get; set; } = "";
+
+    [Required(ErrorMessage = "Provider name is required.")]
+    [StringLength(150)]
+    public string Provider { get; set; } = "";
+
+    [Required(ErrorMessage = "Account number is required.")]
+    [StringLength(100)]
+    public string AccountNumber { get; set; } = "";
+
+    [Required(ErrorMessage = "Bill number is required.")]
+    [StringLength(100)]
+    public string BillNumber { get; set; } = "";
+
+    [Required(ErrorMessage = "Billing period is required.")]
+    [StringLength(100)]
+    public string BillPeriod { get; set; } = "";
+
+    [Range(typeof(decimal), "0.01", "999999999",
+        ErrorMessage = "Bill total must be greater than zero.")]
+    public decimal BillTotal { get; set; }
+
+    public DateOnly DueDate { get; set; }
+
+    public IFormFile? BillFile { get; set; }
 }
-public class StatementRequest { public int TenantId { get; set; } public string Period { get; set; } = ""; }
+
+public class StatementRequest
+{
+    [Range(1, int.MaxValue, ErrorMessage = "Please select a tenant.")]
+    public int TenantId { get; set; }
+
+    [Required(ErrorMessage = "Billing period is required.")]
+    [StringLength(100)]
+    public string Period { get; set; } = "";
+}
