@@ -24,7 +24,7 @@ public class EfRoomService : IRoomService
     public RoomsViewModel List(string? query, string? filter)
     {
         var landlordId = GetCurrentLandlordId();
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = RoomRules.TodayInManila(TimeProvider.System);
         var normalizedFilter = (filter ?? "all").Trim().ToLowerInvariant();
         if (normalizedFilter is not ("all" or "occupied" or "vacant" or "overdue"))
             normalizedFilter = "all";
@@ -33,7 +33,7 @@ public class EfRoomService : IRoomService
 
         var rooms = _db.Rooms
             .AsNoTracking()
-            .Where(r => r.Property.LandlordId == landlordId)
+            .Where(r => r.Property.LandlordId == landlordId && !r.IsArchived)
             .Include(r => r.Tenants.Where(t => t.IsActive))
             .Include(r => r.Charges)
                 .ThenInclude(c => c.PaymentAllocations)
@@ -58,7 +58,7 @@ public class EfRoomService : IRoomService
                     Initials = "—",
                     AvatarClass = "av-vac",
                     Contact = "—",
-                    Rent = FormatPeso(room.MonthlyRentCentavos),
+                    Rent = RoomRules.Peso(room.MonthlyRentCentavos),
                     DueText = "—",
                     Status = "b-vac",
                     StatusText = "Vacant",
@@ -72,8 +72,7 @@ public class EfRoomService : IRoomService
                 .Where(c => c.TenantId == activeTenant.Id)
                 .ToList();
 
-            var (balanceCentavos, statusClass, statusText, rowClass) =
-                EvaluateRoomStatus(tenantCharges, today);
+            var info = EvaluateRoomStatus(room.DueDay, tenantCharges, today);
 
             var row = new RoomRow
             {
@@ -83,15 +82,15 @@ public class EfRoomService : IRoomService
                 Initials = GetInitials(activeTenant.FullName),
                 AvatarClass = GetAvatarClass(room.Id),
                 Contact = activeTenant.ContactNumber,
-                Rent = FormatPeso(room.MonthlyRentCentavos),
-                DueText = $"Every {FormatOrdinal(room.DueDay)}",
-                Status = statusClass,
-                StatusText = statusText,
-                Balance = FormatPeso(balanceCentavos),
-                RowClass = rowClass
+                Rent = RoomRules.Peso(room.MonthlyRentCentavos),
+                DueText = $"Every {RoomRules.Ordinal(room.DueDay)}",
+                Status = info.Badge,
+                StatusText = info.StatusText,
+                Balance = RoomRules.Peso(info.BalanceCentavos),
+                RowClass = info.DaysLate > 0 ? "hot" : ""
             };
 
-            evaluated.Add((room, activeTenant, row, statusClass == "b-late"));
+            evaluated.Add((room, activeTenant, row, info.DaysLate > 0));
         }
 
         var totalCount = evaluated.Count;
@@ -138,11 +137,11 @@ public class EfRoomService : IRoomService
     public RoomDetailViewModel? Get(int id)
     {
         var landlordId = GetCurrentLandlordId();
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = RoomRules.TodayInManila(TimeProvider.System);
 
         var room = _db.Rooms
             .AsNoTracking()
-            .Where(r => r.Id == id && r.Property.LandlordId == landlordId)
+            .Where(r => r.Id == id && r.Property.LandlordId == landlordId && !r.IsArchived)
             .Include(r => r.Property)
             .Include(r => r.Tenants)
             .Include(r => r.Charges)
@@ -156,46 +155,57 @@ public class EfRoomService : IRoomService
             ? room.Tenants.FirstOrDefault(t => t.IsActive)
             : null;
 
+        var vm = new RoomDetailViewModel
+        {
+            Id = room.Id,
+            Number = room.RoomNumber,
+            Rent = RoomRules.Peso(room.MonthlyRentCentavos),
+            DueDay = $"Every {RoomRules.Ordinal(room.DueDay)} of the month",
+            PaymentDate = today.ToString("yyyy-MM-dd", Invariant),
+            IsVacant = activeTenant is null,
+            Payment = new PaymentInput { RoomId = room.Id, Date = today },
+            EditRoom = new EditRoomInput
+            {
+                RoomId = room.Id,
+                RoomNumber = room.RoomNumber,
+                MonthlyRent = RoomRules.ToPesos(room.MonthlyRentCentavos),
+                DueDay = room.DueDay
+            },
+            NewTenant = new NewTenantInput
+            {
+                RoomId = room.Id,
+                MoveInDate = today,
+                Advance = RoomRules.ToPesos(room.MonthlyRentCentavos),
+                Deposit = RoomRules.ToPesos(room.MonthlyRentCentavos)
+            }
+        };
+
         if (activeTenant is null)
         {
-            var historicalPayments = _db.Payments
-                .AsNoTracking()
-                .Where(p => p.RoomId == room.Id && p.Room.Property.LandlordId == landlordId)
-                .Include(p => p.Tenant)
-                .Include(p => p.RecordedByUser)
-                .OrderByDescending(p => p.PaymentDate)
-                .ThenByDescending(p => p.Id)
-                .ToList();
-
-            return new RoomDetailViewModel
-            {
-                Id = room.Id,
-                Number = room.RoomNumber,
-                Tenant = "Vacant",
-                Initials = "—",
-                Contact = "—",
-                MoveIn = "—",
-                Rent = FormatPeso(room.MonthlyRentCentavos),
-                DueDay = $"Every {FormatOrdinal(room.DueDay)} of the month",
-                Advance = FormatPeso(0),
-                Deposit = FormatPeso(0),
-                Balance = FormatPeso(0),
-                Status = "b-vac",
-                StatusText = "Vacant",
-                PaymentDate = today.ToString("yyyy-MM-dd", Invariant),
-                ReminderText = "",
-                Charges = new List<ChargeRow>(),
-                Payments = historicalPayments.Select(p => MapPaymentRow(p, room.RoomNumber)).ToList()
-            };
+            vm.Tenant = "Vacant";
+            vm.Initials = "—";
+            vm.Contact = "—";
+            vm.MoveIn = "—";
+            vm.Advance = RoomRules.Peso(0);
+            vm.Deposit = RoomRules.Peso(0);
+            vm.Balance = RoomRules.Peso(0);
+            vm.OverdueAmount = RoomRules.Peso(0);
+            vm.Status = "b-vac";
+            vm.StatusText = "Vacant";
+            return vm;
         }
 
         var tenantCharges = room.Charges
             .Where(c => c.TenantId == activeTenant.Id)
             .OrderByDescending(c => c.DueDate)
-            .ThenByDescending(c => c.Id)
+            .ThenBy(c => c.Id)
             .ToList();
 
-        var (balanceCentavos, statusClass, statusText, _) = EvaluateRoomStatus(tenantCharges, today);
+        var info = EvaluateRoomStatus(room.DueDay, tenantCharges, today);
+        var overdueCharges = tenantCharges
+            .Where(c => RoomRules.GetState(c.AmountCentavos, GetPaidCentavos(c), c.DueDate, today).Status == ChargeStatus.Overdue)
+            .ToList();
+        long overdueAmountCentavos = overdueCharges.Sum(GetRemainingCentavos);
 
         var tenantPayments = _db.Payments
             .AsNoTracking()
@@ -206,43 +216,45 @@ public class EfRoomService : IRoomService
             .ThenByDescending(p => p.Id)
             .ToList();
 
-        return new RoomDetailViewModel
-        {
-            Id = room.Id,
-            Number = room.RoomNumber,
-            Tenant = activeTenant.FullName,
-            Initials = GetInitials(activeTenant.FullName),
-            Contact = activeTenant.ContactNumber,
-            MoveIn = activeTenant.MoveInDate.ToString("MMM d, yyyy", Invariant),
-            Rent = FormatPeso(room.MonthlyRentCentavos),
-            DueDay = $"Every {FormatOrdinal(room.DueDay)} of the month",
-            Advance = FormatPeso(activeTenant.AdvanceCentavos),
-            Deposit = FormatPeso(activeTenant.DepositCentavos),
-            Balance = FormatPeso(balanceCentavos),
-            Status = statusClass,
-            StatusText = statusText,
-            PaymentDate = today.ToString("yyyy-MM-dd", Invariant),
-            ReminderText = BuildReminderText(activeTenant.FullName, room.RoomNumber, room.Property.Name, balanceCentavos, tenantCharges),
-            Charges = tenantCharges.Select(c => MapChargeRow(c, today)).ToList(),
-            Payments = tenantPayments.Select(p => MapPaymentRow(p, room.RoomNumber)).ToList()
-        };
+        vm.Tenant = activeTenant.FullName;
+        vm.Initials = GetInitials(activeTenant.FullName);
+        vm.Contact = activeTenant.ContactNumber;
+        vm.MoveIn = activeTenant.MoveInDate.ToString("MMM d, yyyy", Invariant);
+        vm.Advance = RoomRules.Peso(activeTenant.AdvanceCentavos);
+        vm.Deposit = RoomRules.Peso(activeTenant.DepositCentavos);
+        vm.Balance = RoomRules.Peso(info.BalanceCentavos);
+        vm.OverdueAmount = RoomRules.Peso(overdueAmountCentavos);
+        vm.Status = info.Badge;
+        vm.StatusText = info.StatusText;
+        vm.ReminderText = overdueCharges.Count == 0
+            ? ""
+            : RoomRules.ReminderText(
+                activeTenant.FullName,
+                room.RoomNumber,
+                room.Property.Name,
+                overdueAmountCentavos,
+                overdueCharges.Min(c => c.DueDate));
+        vm.Charges = tenantCharges.Select(c => MapChargeRow(c, today)).ToList();
+        vm.Payments = tenantPayments.Select(p => MapPaymentRow(p, room.RoomNumber)).ToList();
+
+        return vm;
     }
 
-    public void Create(NewRoomInput input)
+    public ServiceResult Create(NewRoomInput input)
     {
         var landlordId = GetCurrentLandlordId();
 
         var roomNumber = input.RoomNumber?.Trim() ?? "";
         if (string.IsNullOrWhiteSpace(roomNumber))
-            throw new ArgumentException("Room number is required.", nameof(input));
+            return ServiceResult.Fail("Please fill in room number.", nameof(input.RoomNumber));
 
-        if (input.MonthlyRent < 0)
-            throw new ArgumentOutOfRangeException(nameof(input), "Monthly rent cannot be negative.");
+        if (!input.MonthlyRent.HasValue || input.MonthlyRent.Value <= 0m)
+            return ServiceResult.Fail("Enter an amount greater than 0.", nameof(input.MonthlyRent));
 
-        if (input.DueDay < 1 || input.DueDay > 28)
-            throw new ArgumentOutOfRangeException(nameof(input), "Due day must be between 1 and 28.");
+        if (!input.DueDay.HasValue || input.DueDay.Value is < RoomRules.MinDueDay or > RoomRules.MaxDueDay)
+            return ServiceResult.Fail("Choose a day from 1 to 28.", nameof(input.DueDay));
 
-        var rentCentavos = ToCentavos(input.MonthlyRent);
+        var rentCentavos = RoomRules.ToCentavos(input.MonthlyRent.Value);
 
         var property = _db.Properties.FirstOrDefault(p => p.LandlordId == landlordId);
         if (property is null)
@@ -255,51 +267,181 @@ public class EfRoomService : IRoomService
             };
             _db.Properties.Add(property);
         }
+        else if (IsRoomNumberTaken(property.Id, roomNumber, exceptRoomId: null))
+        {
+            return ServiceResult.Fail("There's already a room with this number.", nameof(input.RoomNumber));
+        }
 
         var room = new Room
         {
             Property = property,
             RoomNumber = roomNumber,
             MonthlyRentCentavos = rentCentavos,
-            DueDay = input.DueDay,
-            IsOccupied = false
+            DueDay = input.DueDay.Value,
+            IsOccupied = false,
+            IsArchived = false
         };
 
         _db.Rooms.Add(room);
         _db.SaveChanges();
+
+        return ServiceResult.Success(room.Id);
     }
 
-    public void RecordPayment(PaymentInput input)
+    public ServiceResult Update(EditRoomInput input)
     {
         var landlordId = GetCurrentLandlordId();
-        var currentUserId = GetCurrentUserId();
 
-        var amountCentavos = ToCentavos(input.Amount);
-        if (amountCentavos <= 0)
-            throw new ArgumentOutOfRangeException(nameof(input), "Payment amount must be greater than zero.");
+        var room = _db.Rooms
+            .FirstOrDefault(r => r.Id == input.RoomId && r.Property.LandlordId == landlordId && !r.IsArchived);
+
+        if (room is null)
+            return ServiceResult.Fail("Room not found.");
+
+        var roomNumber = input.RoomNumber?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(roomNumber))
+            return ServiceResult.Fail("Please fill in room number.", nameof(input.RoomNumber));
+
+        if (!input.MonthlyRent.HasValue || input.MonthlyRent.Value <= 0m)
+            return ServiceResult.Fail("Enter an amount greater than 0.", nameof(input.MonthlyRent));
+
+        if (!input.DueDay.HasValue || input.DueDay.Value is < RoomRules.MinDueDay or > RoomRules.MaxDueDay)
+            return ServiceResult.Fail("Choose a day from 1 to 28.", nameof(input.DueDay));
+
+        if (IsRoomNumberTaken(room.PropertyId, roomNumber, exceptRoomId: room.Id))
+            return ServiceResult.Fail("There's already a room with this number.", nameof(input.RoomNumber));
+
+        room.RoomNumber = roomNumber;
+        room.MonthlyRentCentavos = RoomRules.ToCentavos(input.MonthlyRent.Value);
+        room.DueDay = input.DueDay.Value;
+
+        _db.SaveChanges();
+        return ServiceResult.Success(room.Id);
+    }
+
+    public ServiceResult Archive(int id)
+    {
+        var landlordId = GetCurrentLandlordId();
+
+        var room = _db.Rooms
+            .Where(r => r.Id == id && r.Property.LandlordId == landlordId && !r.IsArchived)
+            .Include(r => r.Tenants.Where(t => t.IsActive))
+            .FirstOrDefault();
+
+        if (room is null)
+            return ServiceResult.Fail("Room not found.");
+
+        if (room.IsOccupied || room.Tenants.Any(t => t.IsActive))
+            return ServiceResult.Fail("Move the tenant out before archiving this room.");
+
+        room.IsArchived = true;
+        _db.SaveChanges();
+        return ServiceResult.Success(room.Id);
+    }
+
+    public ServiceResult AddTenant(NewTenantInput input)
+    {
+        var landlordId = GetCurrentLandlordId();
+
+        var fullName = input.Name?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(fullName))
+            return ServiceResult.Fail("Please fill in tenant name.", nameof(input.Name));
+
+        var rawContact = input.Contact?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(rawContact))
+            return ServiceResult.Fail("Please fill in contact number.", nameof(input.Contact));
+
+        if (!input.MoveInDate.HasValue)
+            return ServiceResult.Fail("Please fill in move-in date.", nameof(input.MoveInDate));
+
+        if (!input.Advance.HasValue || input.Advance.Value < 0m)
+            return ServiceResult.Fail("The advance can't be negative.", nameof(input.Advance));
+
+        if (!input.Deposit.HasValue || input.Deposit.Value < 0m)
+            return ServiceResult.Fail("The deposit can't be negative.", nameof(input.Deposit));
 
         using var tx = _db.Database.BeginTransaction();
 
         var room = _db.Rooms
-            .Where(r => r.Id == input.RoomId && r.Property.LandlordId == landlordId)
+            .Where(r => r.Id == input.RoomId && r.Property.LandlordId == landlordId && !r.IsArchived)
+            .Include(r => r.Tenants.Where(t => t.IsActive))
+            .FirstOrDefault();
+
+        if (room is null)
+            return ServiceResult.Fail("Room not found.");
+
+        if (room.IsOccupied || room.Tenants.Any(t => t.IsActive))
+            return ServiceResult.Fail("This room already has a tenant. Move them out first.");
+
+        var tenant = new Tenant
+        {
+            RoomId = room.Id,
+            FullName = fullName,
+            ContactNumber = FormatMobile(rawContact),
+            MoveInDate = input.MoveInDate.Value,
+            AdvanceCentavos = RoomRules.ToCentavos(input.Advance.Value),
+            DepositCentavos = RoomRules.ToCentavos(input.Deposit.Value),
+            IsActive = true
+        };
+
+        room.IsOccupied = true;
+        _db.Tenants.Add(tenant);
+        _db.SaveChanges();
+        tx.Commit();
+
+        return ServiceResult.Success(room.Id);
+    }
+
+    public PaymentResult RecordPayment(PaymentInput input, string recordedBy)
+    {
+        var landlordId = GetCurrentLandlordId();
+        var currentUserId = GetCurrentUserId();
+        var today = RoomRules.TodayInManila(TimeProvider.System);
+
+        if (!input.Amount.HasValue || input.Amount.Value <= 0m)
+            return new PaymentResult(PaymentOutcome.Failed, Error: "Enter an amount greater than 0.", Field: nameof(input.Amount));
+
+        if (!input.Date.HasValue)
+            return new PaymentResult(PaymentOutcome.Failed, Error: "Please fill in date received.", Field: nameof(input.Date));
+
+        if (input.Date.Value > today)
+            return new PaymentResult(PaymentOutcome.Failed, Error: "The date received can't be in the future.", Field: nameof(input.Date));
+
+        if (!RoomRules.PaymentMethods.Contains(input.Method))
+            return new PaymentResult(PaymentOutcome.Failed, Error: "Choose cash, GCash, bank transfer, or other.", Field: nameof(input.Method));
+
+        long amountCentavos = RoomRules.ToCentavos(input.Amount.Value);
+        if (amountCentavos <= 0L)
+            return new PaymentResult(PaymentOutcome.Failed, Error: "Enter an amount greater than 0.", Field: nameof(input.Amount));
+
+        using var tx = _db.Database.BeginTransaction();
+
+        var room = _db.Rooms
+            .Where(r => r.Id == input.RoomId && r.Property.LandlordId == landlordId && !r.IsArchived)
             .Include(r => r.Tenants.Where(t => t.IsActive))
             .Include(r => r.Charges)
                 .ThenInclude(c => c.PaymentAllocations)
             .FirstOrDefault();
 
-        if (room is null)
-            throw new InvalidOperationException($"Room {input.RoomId} was not found.");
-
-        var activeTenant = room.IsOccupied
+        var activeTenant = room is not null && room.IsOccupied
             ? room.Tenants.FirstOrDefault(t => t.IsActive)
             : null;
 
-        if (activeTenant is null)
-            throw new InvalidOperationException($"Room {room.RoomNumber} does not have an active tenant.");
+        if (room is null || activeTenant is null)
+            return new PaymentResult(PaymentOutcome.Failed, Error: "This room has no tenant.");
 
-        var paymentDate = input.Date == default
-            ? DateOnly.FromDateTime(DateTime.Today)
-            : input.Date;
+        var openCharges = BuildOpenCharges(room.Charges, activeTenant.Id);
+        long balanceCentavos = openCharges.Sum(c => c.Remaining);
+
+        if (amountCentavos > balanceCentavos && !input.ExtraAsAdvance)
+        {
+            return new PaymentResult(
+                PaymentOutcome.NeedsAdvanceConfirmation,
+                Extra: RoomRules.Peso(amountCentavos - balanceCentavos),
+                Balance: RoomRules.Peso(balanceCentavos));
+        }
+
+        var allocation = RoomRules.Allocate(openCharges, amountCentavos);
 
         var payment = new Payment
         {
@@ -307,55 +449,118 @@ public class EfRoomService : IRoomService
             TenantId = activeTenant.Id,
             RecordedByUserId = currentUserId,
             AmountCentavos = amountCentavos,
-            PaymentDate = paymentDate,
-            Method = string.IsNullOrWhiteSpace(input.Method) ? "Cash" : input.Method.Trim(),
+            PaymentDate = input.Date.Value,
+            Method = input.Method.Trim(),
             ReferenceNumber = string.IsNullOrWhiteSpace(input.Reference) ? null : input.Reference.Trim()
         };
 
-        _db.Payments.Add(payment);
-
-        // Apply payment FIFO: oldest unpaid charge first (DueDate ASC, Id ASC).
-        var unpaidCharges = room.Charges
-            .Where(c => c.TenantId == activeTenant.Id)
-            .Select(c => new
-            {
-                Charge = c,
-                RemainingCentavos = GetRemainingCentavos(c)
-            })
-            .Where(x => x.RemainingCentavos > 0)
-            .OrderBy(x => x.Charge.DueDate)
-            .ThenBy(x => x.Charge.Id)
-            .ToList();
-
-        long unallocatedCentavos = amountCentavos;
-        foreach (var item in unpaidCharges)
+        foreach (var part in allocation.Parts)
         {
-            if (unallocatedCentavos <= 0)
-                break;
-
-            long allocateCentavos = Math.Min(unallocatedCentavos, item.RemainingCentavos);
             payment.Allocations.Add(new PaymentAllocation
             {
                 Payment = payment,
-                ChargeId = item.Charge.Id,
-                AmountCentavos = allocateCentavos
+                ChargeId = part.ChargeId,
+                AmountCentavos = part.Amount
             });
-
-            unallocatedCentavos -= allocateCentavos;
         }
 
+        if (allocation.Leftover > 0L)
+            activeTenant.AdvanceCentavos = checked(activeTenant.AdvanceCentavos + allocation.Leftover);
+
+        _db.Payments.Add(payment);
         _db.SaveChanges();
         tx.Commit();
+
+        return new PaymentResult(PaymentOutcome.Saved, PaymentId: payment.Id);
     }
 
-    public MoveOutViewModel? GetMoveOut(int id)
+    public ReceiptViewModel? GetReceipt(int paymentId)
     {
         var landlordId = GetCurrentLandlordId();
-        var today = DateOnly.FromDateTime(DateTime.Today);
+
+        var payment = _db.Payments
+            .AsNoTracking()
+            .Where(p => p.Id == paymentId && p.Room.Property.LandlordId == landlordId)
+            .Include(p => p.Room)
+                .ThenInclude(r => r.Property)
+            .Include(p => p.Tenant)
+            .Include(p => p.RecordedByUser)
+            .Include(p => p.Allocations)
+                .ThenInclude(a => a.Charge)
+            .FirstOrDefault();
+
+        if (payment is null)
+            return null;
+
+        var appliedLines = payment.Allocations
+            .OrderBy(a => a.Charge.DueDate)
+            .ThenBy(a => a.ChargeId)
+            .Select(a => new StatementItem
+            {
+                Item = a.Charge.ChargeType,
+                Detail = $"{a.Charge.BillingPeriod} · due {a.Charge.DueDate.ToString("MMM d", Invariant)}",
+                Amount = RoomRules.Peso(a.AmountCentavos)
+            })
+            .ToList();
+
+        long allocatedCentavos = payment.Allocations.Sum(a => a.AmountCentavos);
+        long toAdvanceCentavos = Math.Max(0L, payment.AmountCentavos - allocatedCentavos);
+        if (toAdvanceCentavos > 0L)
+        {
+            appliedLines.Add(new StatementItem
+            {
+                Item = "Advance",
+                Detail = "Paid above the balance, held as advance",
+                Amount = RoomRules.Peso(toAdvanceCentavos)
+            });
+        }
+
+        var dueByThen = _db.Charges
+            .AsNoTracking()
+            .Where(c =>
+                c.TenantId == payment.TenantId &&
+                c.Room.Property.LandlordId == landlordId &&
+                c.DueDate <= payment.PaymentDate)
+            .Select(c => new
+            {
+                c.AmountCentavos,
+                PaidUpToPayment = c.PaymentAllocations
+                    .Where(a => a.PaymentId <= payment.Id)
+                    .Sum(a => (long?)a.AmountCentavos) ?? 0L
+            })
+            .ToList();
+
+        long remainingBalanceCentavos = Math.Max(0L, dueByThen.Sum(x => x.AmountCentavos - x.PaidUpToPayment));
+
+        return new ReceiptViewModel
+        {
+            PaymentId = payment.Id,
+            Number = $"OR-{payment.Id:D5}",
+            Property = payment.Room.Property.Name,
+            Address = payment.Room.Property.Address,
+            RoomId = payment.RoomId,
+            Room = payment.Room.RoomNumber,
+            Tenant = payment.Tenant.FullName,
+            Date = payment.PaymentDate.ToString("MMM d, yyyy", Invariant),
+            Method = payment.Method,
+            Reference = string.IsNullOrWhiteSpace(payment.ReferenceNumber) ? "—" : payment.ReferenceNumber,
+            Amount = RoomRules.Peso(payment.AmountCentavos),
+            RemainingBalance = RoomRules.Peso(remainingBalanceCentavos),
+            RecordedBy = string.IsNullOrWhiteSpace(payment.RecordedByUser?.FullName)
+                ? "—"
+                : payment.RecordedByUser.FullName,
+            AppliedTo = appliedLines
+        };
+    }
+
+    public MoveOutViewModel? GetMoveOut(int id, decimal deductions = 0)
+    {
+        var landlordId = GetCurrentLandlordId();
+        var today = RoomRules.TodayInManila(TimeProvider.System);
 
         var room = _db.Rooms
             .AsNoTracking()
-            .Where(r => r.Id == id && r.Property.LandlordId == landlordId)
+            .Where(r => r.Id == id && r.Property.LandlordId == landlordId && !r.IsArchived)
             .Include(r => r.Tenants.Where(t => t.IsActive))
             .Include(r => r.Charges)
                 .ThenInclude(c => c.PaymentAllocations)
@@ -369,59 +574,74 @@ public class EfRoomService : IRoomService
             return null;
 
         var unpaidCharges = room.Charges
-            .Where(c => c.TenantId == activeTenant.Id && GetRemainingCentavos(c) > 0)
+            .Where(c => c.TenantId == activeTenant.Id && GetRemainingCentavos(c) > 0L)
             .OrderBy(c => c.DueDate)
             .ThenBy(c => c.Id)
             .ToList();
 
-        long unpaidTotalCentavos = unpaidCharges.Sum(GetRemainingCentavos);
-        var settlement = ComputeSettlement(
-            unpaidTotalCentavos,
+        var openCharges = unpaidCharges
+            .Select(c => new OpenCharge(c.Id, c.DueDate, GetRemainingCentavos(c)))
+            .ToList();
+
+        long deductionsCentavos = Math.Max(0L, RoomRules.ToCentavos(deductions));
+        var settlement = RoomRules.Settle(
+            openCharges,
             activeTenant.AdvanceCentavos,
             activeTenant.DepositCentavos,
-            deductionsCentavos: 0);
-
-        var unpaidDetail = unpaidCharges.Count == 0
-            ? "No unpaid charges"
-            : $"{unpaidCharges.Count} {(unpaidCharges.Count == 1 ? "charge" : "charges")}, oldest due {unpaidCharges[0].DueDate.ToString("MMM d", Invariant)}";
+            deductionsCentavos);
 
         var lines = new List<SettlementLine>
         {
             new()
             {
                 Label = "Unpaid charges",
-                Detail = unpaidDetail,
-                Amount = FormatPeso(unpaidTotalCentavos)
+                Detail = unpaidCharges.Count == 0
+                    ? "Nothing unpaid"
+                    : $"{unpaidCharges.Count} {(unpaidCharges.Count == 1 ? "charge" : "charges")}, oldest due {unpaidCharges[0].DueDate.ToString("MMM d", Invariant)}",
+                Amount = RoomRules.Peso(settlement.UnpaidBalance)
             },
             new()
             {
                 Label = "Advance applied",
-                Detail = "Used on the oldest charges first",
-                Amount = settlement.AdvanceAppliedCentavos > 0
-                    ? $"−{FormatPeso(settlement.AdvanceAppliedCentavos)}"
-                    : FormatPeso(0)
+                Detail = $"Advance held {RoomRules.Peso(activeTenant.AdvanceCentavos)}, used on the oldest charges first",
+                Amount = RoomRules.Peso(-settlement.AdvanceApplied)
             },
             new()
             {
                 Label = "Deposit held",
                 Detail = "Paid at move-in",
-                Amount = FormatPeso(activeTenant.DepositCentavos)
+                Amount = RoomRules.Peso(activeTenant.DepositCentavos)
             },
             new()
             {
                 Label = "Deposit applied to balance",
                 Detail = "Remaining unpaid after the advance",
-                Amount = settlement.DepositAppliedCentavos > 0
-                    ? $"−{FormatPeso(settlement.DepositAppliedCentavos)}"
-                    : FormatPeso(0)
-            },
-            new()
-            {
-                Label = "Deductions",
-                Detail = "Repairs or damage, entered on the right",
-                Amount = FormatPeso(0)
+                Amount = RoomRules.Peso(-settlement.DepositApplied)
             }
         };
+
+        if (settlement.UnusedAdvance > 0L)
+        {
+            lines.Add(new SettlementLine
+            {
+                Label = "Advance not used",
+                Detail = "Returned with the deposit",
+                Amount = "+\u2060" + RoomRules.Peso(settlement.UnusedAdvance)
+            });
+        }
+
+        lines.Add(new SettlementLine
+        {
+            Label = "Deductions",
+            Detail = "Repairs or damage, entered on the right",
+            Amount = RoomRules.Peso(-settlement.Deductions)
+        });
+
+        var warning = settlement.TenantOwes == 0L
+            ? ""
+            : settlement.Deductions > settlement.DepositLeftOver
+                ? $"The deductions are more than the deposit left over. The tenant owes {RoomRules.Peso(settlement.TenantOwes)}."
+                : $"The advance and deposit don't cover the unpaid charges. The tenant owes {RoomRules.Peso(settlement.TenantOwes)}.";
 
         return new MoveOutViewModel
         {
@@ -431,73 +651,91 @@ public class EfRoomService : IRoomService
             Initials = GetInitials(activeTenant.FullName),
             MoveInDate = activeTenant.MoveInDate.ToString("MMM d, yyyy", Invariant),
             MoveOutDate = today.ToString("yyyy-MM-dd", Invariant),
-            BalanceDue = FormatPeso(unpaidTotalCentavos),
-            RefundDue = FormatPeso(settlement.RefundAmountCentavos),
-            Charges = unpaidCharges
-                .OrderByDescending(c => c.DueDate)
-                .ThenByDescending(c => c.Id)
-                .Select(c => MapChargeRow(c, today))
-                .ToList(),
-            Lines = lines
+            BalanceDue = RoomRules.Peso(settlement.UnpaidBalance),
+            RefundDue = RoomRules.Peso(settlement.AmountToReturn),
+            TenantOwes = settlement.TenantOwes > 0L ? RoomRules.Peso(settlement.TenantOwes) : "",
+            Warning = warning,
+            Charges = unpaidCharges.Select(c => MapChargeRow(c, today)).ToList(),
+            Lines = lines,
+            Form = new MoveOutInput
+            {
+                RoomId = room.Id,
+                MoveOutDate = today,
+                Deductions = deductions
+            }
         };
     }
 
-    public void MoveOut(MoveOutInput input)
+    public ServiceResult MoveOut(MoveOutInput input)
     {
         var landlordId = GetCurrentLandlordId();
         var currentUserId = GetCurrentUserId();
 
-        if (input.Deductions < 0)
-            throw new ArgumentOutOfRangeException(nameof(input), "Deductions cannot be negative.");
+        if (!input.MoveOutDate.HasValue)
+            return ServiceResult.Fail("Please fill in move-out date.", nameof(input.MoveOutDate));
 
-        long deductionsCentavos = ToCentavos(input.Deductions);
+        if (input.Deductions.HasValue && input.Deductions.Value < 0m)
+            return ServiceResult.Fail("Deductions can't be negative.", nameof(input.Deductions));
+
+        long deductionsCentavos = RoomRules.ToCentavos(input.Deductions ?? 0m);
+        if (deductionsCentavos > 0L && string.IsNullOrWhiteSpace(input.Reason))
+            return ServiceResult.Fail("Please fill in reason for deductions.", nameof(input.Reason));
 
         using var tx = _db.Database.BeginTransaction();
 
         var room = _db.Rooms
-            .Where(r => r.Id == input.RoomId && r.Property.LandlordId == landlordId)
+            .Where(r => r.Id == input.RoomId && r.Property.LandlordId == landlordId && !r.IsArchived)
             .Include(r => r.Tenants.Where(t => t.IsActive))
             .Include(r => r.Charges)
                 .ThenInclude(c => c.PaymentAllocations)
             .FirstOrDefault();
 
-        if (room is null)
-            throw new InvalidOperationException($"Room {input.RoomId} was not found.");
-
-        var activeTenant = room.IsOccupied
+        var activeTenant = room is not null && room.IsOccupied
             ? room.Tenants.FirstOrDefault(t => t.IsActive)
             : null;
 
-        if (activeTenant is null)
-            throw new InvalidOperationException($"Room {room.RoomNumber} does not have an active tenant.");
+        if (room is null || activeTenant is null)
+            return ServiceResult.Fail("This room has no tenant.");
 
-        long unpaidTotalCentavos = room.Charges
-            .Where(c => c.TenantId == activeTenant.Id)
-            .Sum(GetRemainingCentavos);
+        var moveOutDate = input.MoveOutDate.Value;
+        if (moveOutDate < activeTenant.MoveInDate)
+            return ServiceResult.Fail("The move-out date can't be before the move-in date.", nameof(input.MoveOutDate));
 
-        var settlement = ComputeSettlement(
-            unpaidTotalCentavos,
+        var openCharges = BuildOpenCharges(room.Charges, activeTenant.Id);
+        var settlement = RoomRules.Settle(
+            openCharges,
             activeTenant.AdvanceCentavos,
             activeTenant.DepositCentavos,
             deductionsCentavos);
 
-        var moveOutDate = input.MoveOutDate == default
-            ? DateOnly.FromDateTime(DateTime.Today)
-            : input.MoveOutDate;
+        if (deductionsCentavos > 0L)
+        {
+            _db.Charges.Add(new Charge
+            {
+                RoomId = room.Id,
+                TenantId = activeTenant.Id,
+                ChargeType = "Deductions",
+                BillingPeriod = moveOutDate.ToString("MMM yyyy", Invariant),
+                Description = input.Reason!.Trim(),
+                AmountCentavos = deductionsCentavos,
+                DueDate = moveOutDate,
+                CreatedAtUtc = DateTime.UtcNow
+            });
+        }
 
         var moveOut = new MoveOut
         {
             TenantId = activeTenant.Id,
             RoomId = room.Id,
             MoveOutDate = moveOutDate,
-            UnpaidBalanceCentavos = unpaidTotalCentavos,
-            AdvanceAppliedCentavos = settlement.AdvanceAppliedCentavos,
+            UnpaidBalanceCentavos = settlement.UnpaidBalance,
+            AdvanceAppliedCentavos = settlement.AdvanceApplied,
             DepositHeldCentavos = activeTenant.DepositCentavos,
-            DepositAppliedCentavos = settlement.DepositAppliedCentavos,
+            DepositAppliedCentavos = settlement.DepositApplied,
             DeductionsCentavos = deductionsCentavos,
             DeductionReason = string.IsNullOrWhiteSpace(input.Reason) ? null : input.Reason.Trim(),
-            RefundAmountCentavos = settlement.RefundAmountCentavos,
-            RemainingBalanceCentavos = settlement.RemainingBalanceCentavos,
+            RefundAmountCentavos = settlement.AmountToReturn,
+            RemainingBalanceCentavos = settlement.TenantOwes,
             RefundMethod = string.IsNullOrWhiteSpace(input.RefundMethod) ? "Cash" : input.RefundMethod.Trim(),
             ProcessedByUserId = currentUserId,
             ProcessedAtUtc = DateTime.UtcNow
@@ -511,6 +749,20 @@ public class EfRoomService : IRoomService
 
         _db.SaveChanges();
         tx.Commit();
+
+        return ServiceResult.Success(room.Id);
+    }
+
+    private bool IsRoomNumberTaken(int propertyId, string roomNumber, int? exceptRoomId)
+    {
+        var normalized = roomNumber.ToLowerInvariant();
+        return _db.Rooms
+            .AsNoTracking()
+            .Any(r =>
+                r.PropertyId == propertyId &&
+                !r.IsArchived &&
+                (!exceptRoomId.HasValue || r.Id != exceptRoomId.Value) &&
+                r.RoomNumber.ToLower() == normalized);
     }
 
     private string GetCurrentLandlordId()
@@ -531,137 +783,76 @@ public class EfRoomService : IRoomService
         return userId;
     }
 
-    private static long ToCentavos(decimal amount) =>
-        checked((long)Math.Round(amount * 100m, 0, MidpointRounding.AwayFromZero));
-
     private static long GetPaidCentavos(Charge charge) =>
         charge.PaymentAllocations.Sum(a => a.AmountCentavos);
 
     private static long GetRemainingCentavos(Charge charge) =>
         Math.Max(0L, charge.AmountCentavos - GetPaidCentavos(charge));
 
-    private static (long AdvanceAppliedCentavos, long DepositAppliedCentavos, long RefundAmountCentavos, long RemainingBalanceCentavos)
-        ComputeSettlement(long unpaidTotalCentavos, long advanceCentavos, long depositCentavos, long deductionsCentavos)
-    {
-        long advanceApplied = Math.Min(advanceCentavos, unpaidTotalCentavos);
-        long unpaidAfterAdvance = unpaidTotalCentavos - advanceApplied;
-
-        long depositApplied = Math.Min(depositCentavos, unpaidAfterAdvance);
-        long unpaidAfterDeposit = unpaidAfterAdvance - depositApplied;
-        long depositRemaining = depositCentavos - depositApplied;
-
-        long refundAmount;
-        long remainingBalance;
-        if (depositRemaining >= deductionsCentavos)
-        {
-            refundAmount = depositRemaining - deductionsCentavos;
-            remainingBalance = unpaidAfterDeposit;
-        }
-        else
-        {
-            refundAmount = 0L;
-            remainingBalance = unpaidAfterDeposit + (deductionsCentavos - depositRemaining);
-        }
-
-        return (advanceApplied, depositApplied, refundAmount, remainingBalance);
-    }
-
-    private static (long BalanceCentavos, string StatusClass, string StatusText, string RowClass)
-        EvaluateRoomStatus(IReadOnlyCollection<Charge> charges, DateOnly today)
-    {
-        var unpaid = charges
-            .Select(c => new
-            {
-                Charge = c,
-                PaidCentavos = GetPaidCentavos(c),
-                RemainingCentavos = GetRemainingCentavos(c)
-            })
-            .Where(x => x.RemainingCentavos > 0)
+    private static List<OpenCharge> BuildOpenCharges(IEnumerable<Charge> charges, int tenantId) =>
+        charges
+            .Where(c => c.TenantId == tenantId)
+            .Select(c => new OpenCharge(c.Id, c.DueDate, GetRemainingCentavos(c)))
+            .Where(c => c.Remaining > 0L)
+            .OrderBy(c => c.DueDate)
+            .ThenBy(c => c.ChargeId)
             .ToList();
 
-        long totalBalance = unpaid.Sum(x => x.RemainingCentavos);
-        if (totalBalance == 0)
-            return (0L, "b-paid", "Paid", "");
-
-        var fullyUnpaidOverdue = unpaid
-            .Where(x => x.Charge.DueDate < today && x.PaidCentavos == 0)
+    private static RoomStatusInfo EvaluateRoomStatus(int dueDay, IReadOnlyCollection<Charge> charges, DateOnly today)
+    {
+        var open = charges
+            .Select(c => (Charge: c, State: RoomRules.GetState(c.AmountCentavos, GetPaidCentavos(c), c.DueDate, today)))
+            .Where(x => x.State.Status != ChargeStatus.Paid)
             .OrderBy(x => x.Charge.DueDate)
-            .FirstOrDefault();
+            .ThenBy(x => x.Charge.Id)
+            .ToList();
 
-        if (fullyUnpaidOverdue is not null)
+        long balanceCentavos = charges.Sum(GetRemainingCentavos);
+        int daysLate = open
+            .Where(x => x.State.Status == ChargeStatus.Overdue)
+            .Select(x => x.State.DaysLate)
+            .DefaultIfEmpty(0)
+            .Max();
+
+        if (daysLate > 0)
         {
-            int daysOverdue = today.DayNumber - fullyUnpaidOverdue.Charge.DueDate.DayNumber;
-            return (totalBalance, "b-late", $"Overdue · {daysOverdue} {(daysOverdue == 1 ? "day" : "days")}", "hot");
+            return new RoomStatusInfo(
+                balanceCentavos,
+                daysLate,
+                "b-late",
+                RoomRules.Label(new ChargeState(ChargeStatus.Overdue, daysLate, 0)));
         }
 
-        if (unpaid.Any(x => x.PaidCentavos > 0))
-            return (totalBalance, "b-part", "Partial", "");
-
-        var earliest = unpaid.OrderBy(x => x.Charge.DueDate).First().Charge;
-        int daysUntil = earliest.DueDate.DayNumber - today.DayNumber;
-
-        if (daysUntil < 0)
+        if (open.Count > 0)
         {
-            int daysOverdue = -daysUntil;
-            return (totalBalance, "b-late", $"Overdue · {daysOverdue} {(daysOverdue == 1 ? "day" : "days")}", "hot");
+            return new RoomStatusInfo(
+                balanceCentavos,
+                0,
+                RoomRules.Badge(open[0].State.Status),
+                RoomRules.Label(open[0].State));
         }
 
-        if (daysUntil == 0)
-            return (totalBalance, "b-soon", "Due today", "");
-
-        if (daysUntil <= 7)
-            return (totalBalance, "b-soon", $"Due in {daysUntil} {(daysUntil == 1 ? "day" : "days")}", "");
-
-        return (totalBalance, "b-soon", $"Due {earliest.DueDate.ToString("MMM d", Invariant)}", "");
+        int daysToNext = RoomRules.NextDueDate(dueDay, today).DayNumber - today.DayNumber;
+        return daysToNext is > 0 and <= 7
+            ? new RoomStatusInfo(balanceCentavos, 0, "b-soon", RoomRules.DueIn(daysToNext))
+            : new RoomStatusInfo(balanceCentavos, 0, "b-paid", "Paid");
     }
 
     private static ChargeRow MapChargeRow(Charge charge, DateOnly today)
     {
         long paidCentavos = GetPaidCentavos(charge);
-        long remainingCentavos = Math.Max(0L, charge.AmountCentavos - paidCentavos);
-
-        string statusClass;
-        string statusText;
-        string rowClass = "";
-
-        if (remainingCentavos == 0)
-        {
-            statusClass = "b-paid";
-            statusText = "Paid";
-        }
-        else if (paidCentavos > 0)
-        {
-            statusClass = "b-part";
-            statusText = "Partial";
-        }
-        else if (charge.DueDate < today)
-        {
-            int daysOverdue = today.DayNumber - charge.DueDate.DayNumber;
-            statusClass = "b-late";
-            statusText = $"Overdue · {daysOverdue} {(daysOverdue == 1 ? "day" : "days")}";
-            rowClass = "hot";
-        }
-        else
-        {
-            int daysUntil = charge.DueDate.DayNumber - today.DayNumber;
-            statusClass = "b-soon";
-            statusText = daysUntil == 0
-                ? "Due today"
-                : daysUntil <= 7
-                    ? $"Due in {daysUntil} {(daysUntil == 1 ? "day" : "days")}"
-                    : $"Due {charge.DueDate.ToString("MMM d", Invariant)}";
-        }
+        var state = RoomRules.GetState(charge.AmountCentavos, paidCentavos, charge.DueDate, today);
 
         return new ChargeRow
         {
             Period = charge.BillingPeriod,
             Type = charge.ChargeType,
-            Amount = FormatPeso(charge.AmountCentavos),
-            Paid = FormatPeso(paidCentavos),
+            Amount = RoomRules.Peso(charge.AmountCentavos),
+            Paid = RoomRules.Peso(paidCentavos),
             Due = charge.DueDate.ToString("MMM d", Invariant),
-            Status = statusClass,
-            StatusText = statusText,
-            RowClass = rowClass
+            Status = RoomRules.Badge(state.Status),
+            StatusText = RoomRules.Label(state),
+            RowClass = state.Status == ChargeStatus.Overdue ? "hot" : ""
         };
     }
 
@@ -674,7 +865,7 @@ public class EfRoomService : IRoomService
             Room = roomNumber,
             Tenant = payment.Tenant?.FullName ?? "—",
             Date = payment.PaymentDate.ToString("MMM d, yyyy", Invariant),
-            Amount = FormatPeso(payment.AmountCentavos),
+            Amount = RoomRules.Peso(payment.AmountCentavos),
             Method = payment.Method,
             Reference = string.IsNullOrWhiteSpace(payment.ReferenceNumber) ? "—" : payment.ReferenceNumber,
             RecordedBy = string.IsNullOrWhiteSpace(payment.RecordedByUser?.FullName)
@@ -683,48 +874,12 @@ public class EfRoomService : IRoomService
         };
     }
 
-    private static string BuildReminderText(
-        string tenantFullName,
-        string roomNumber,
-        string propertyName,
-        long balanceCentavos,
-        IReadOnlyCollection<Charge> charges)
+    private static string FormatMobile(string raw)
     {
-        var firstName = tenantFullName.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? tenantFullName;
-
-        if (balanceCentavos <= 0)
-            return $"Hi {firstName}, thank you! Your account for {roomNumber} is currently settled with no remaining balance. - {propertyName}";
-
-        var oldestUnpaid = charges
-            .Where(c => GetRemainingCentavos(c) > 0)
-            .OrderBy(c => c.DueDate)
-            .ThenBy(c => c.Id)
-            .FirstOrDefault();
-
-        if (oldestUnpaid is null)
-            return $"Hi {firstName}, a friendly reminder that your balance for {roomNumber} is {FormatPeso(balanceCentavos)}. Please settle it when you can. Thank you! - {propertyName}";
-
-        return $"Hi {firstName}, a friendly reminder that your balance for {roomNumber} is {FormatPeso(balanceCentavos)}, which includes {oldestUnpaid.BillingPeriod} {oldestUnpaid.ChargeType.ToLowerInvariant()} due on {oldestUnpaid.DueDate.ToString("MMM d", Invariant)}. Please settle it when you can. Thank you! - {propertyName}";
-    }
-
-    private static string FormatPeso(long centavos)
-    {
-        decimal pesos = centavos / 100m;
-        return $"₱{pesos.ToString("N2", Invariant)}";
-    }
-
-    private static string FormatOrdinal(int day)
-    {
-        if (day is >= 11 and <= 13)
-            return $"{day}th";
-
-        return (day % 10) switch
-        {
-            1 => $"{day}st",
-            2 => $"{day}nd",
-            3 => $"{day}rd",
-            _ => $"{day}th"
-        };
+        var digits = new string(raw.Where(char.IsDigit).ToArray());
+        return digits.Length == 11 && digits.StartsWith("09", StringComparison.Ordinal)
+            ? $"{digits[..4]} {digits[4..7]} {digits[7..]}"
+            : raw.Trim();
     }
 
     private static string GetInitials(string fullName)
@@ -740,4 +895,6 @@ public class EfRoomService : IRoomService
 
     private static string GetAvatarClass(int roomId) =>
         AvatarClasses[Math.Abs(roomId - 1) % AvatarClasses.Length];
+
+    private sealed record RoomStatusInfo(long BalanceCentavos, int DaysLate, string Badge, string StatusText);
 }

@@ -33,7 +33,7 @@ public class EfDashboardService : IDashboardService
         // 1. Rooms + active tenants + charges/allocations scoped strictly to landlord
         var rooms = _db.Rooms
             .AsNoTracking()
-            .Where(r => r.Property.LandlordId == landlordId)
+            .Where(r => r.Property.LandlordId == landlordId && !r.IsArchived)
             .Include(r => r.Tenants.Where(t => t.IsActive))
             .Include(r => r.Charges)
                 .ThenInclude(c => c.PaymentAllocations)

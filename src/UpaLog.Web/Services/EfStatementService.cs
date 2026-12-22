@@ -36,7 +36,7 @@ public class EfStatementService : IStatementService
 
         var activeTenants = _db.Tenants
             .AsNoTracking()
-            .Where(t => t.IsActive && t.Room.IsOccupied && t.Room.Property.LandlordId == landlordId)
+            .Where(t => t.IsActive && t.Room.IsOccupied && !t.Room.IsArchived && t.Room.Property.LandlordId == landlordId)
             .Include(t => t.Room)
             .OrderBy(t => t.Room.Id)
             .ToList();

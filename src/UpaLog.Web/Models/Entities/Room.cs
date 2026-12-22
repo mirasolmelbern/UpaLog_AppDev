@@ -21,6 +21,8 @@ public class Room
 
     public bool IsOccupied { get; set; }
 
+    public bool IsArchived { get; set; }
+
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 
     public Property Property { get; set; } = null!;

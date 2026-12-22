@@ -63,7 +63,7 @@ public class EfUtilityService : IUtilityService
 
         var occupiedRooms = _db.Rooms
             .AsNoTracking()
-            .Where(r => r.Property.LandlordId == landlordId && r.IsOccupied)
+            .Where(r => r.Property.LandlordId == landlordId && !r.IsArchived && r.IsOccupied)
             .Include(r => r.Tenants.Where(t => t.IsActive))
             .OrderBy(r => r.Id)
             .ToList()
@@ -229,7 +229,7 @@ public class EfUtilityService : IUtilityService
                 throw new InvalidOperationException("A copy of the provider's bill must be attached before confirming the split.");
 
             var occupiedRooms = _db.Rooms
-                .Where(r => r.PropertyId == property.Id && r.Property.LandlordId == landlordId && r.IsOccupied)
+                .Where(r => r.PropertyId == property.Id && r.Property.LandlordId == landlordId && !r.IsArchived && r.IsOccupied)
                 .Include(r => r.Tenants.Where(t => t.IsActive))
                 .OrderBy(r => r.Id)
                 .ToList()

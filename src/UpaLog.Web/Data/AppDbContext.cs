@@ -42,7 +42,9 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<Room>(e =>
         {
             e.ToTable(t => t.HasCheckConstraint("CK_Rooms_DueDay", "\"DueDay\" >= 1 AND \"DueDay\" <= 28"));
-            e.HasIndex(r => new { r.PropertyId, r.RoomNumber }).IsUnique();
+            e.HasIndex(r => new { r.PropertyId, r.RoomNumber })
+                .IsUnique()
+                .HasFilter("\"IsArchived\" = false");
             e.HasOne(r => r.Property)
                 .WithMany(p => p.Rooms)
                 .HasForeignKey(r => r.PropertyId)

@@ -571,6 +571,9 @@ namespace UpaLog.Web.Migrations
                     b.Property<int>("DueDay")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsOccupied")
                         .HasColumnType("boolean");
 
@@ -588,7 +591,8 @@ namespace UpaLog.Web.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("PropertyId", "RoomNumber")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"IsArchived\" = false");
 
                     b.ToTable("Rooms", t =>
                         {
