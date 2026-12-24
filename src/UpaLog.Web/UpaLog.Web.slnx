@@ -1,3 +1,4 @@
 <Solution>
+  <Project Path="../UpaLog.Tests/UpaLog.Tests.csproj" Id="6267f239-f99d-4893-bf97-95be1854b15b" />
   <Project Path="UpaLog.Web.csproj" />
 </Solution>
